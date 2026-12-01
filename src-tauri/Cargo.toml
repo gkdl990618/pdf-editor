@@ -1,0 +1,47 @@
+[package]
+name = "pdf-editor"
+version = "0.1.0"
+description = "PDF editor"
+authors = ["Yoo Donghyun"]
+edition = "2021"
+
+[lib]
+name = "pdf_editor_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+pdfcore = { path = "crates/pdfcore" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+futures-util = "0.3"
+tokio = { version = "1", features = ["sync", "time"] }
+base64 = "0.22"
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+uuid = { version = "1", features = ["v4"] }
+chrono = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(not(windows))'.dependencies]
+keyring = { version = "3" }
+
+[workspace]
+members = ["crates/pdfcore"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "unwind"
