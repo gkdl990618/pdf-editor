@@ -110,7 +110,8 @@ pub fn compress_document(lo: &mut Document, o: &CompressOpts) -> Result<usize> {
                 s.dict.set("Height", nh as i64);
                 s.dict.set("ColorSpace", name(if gray { "DeviceGray" } else { "DeviceRGB" }));
                 s.dict.set("BitsPerComponent", 8);
-                s.content = out;
+                // set_content also rewrites /Length (a stale length corrupts the stream)
+                s.set_content(out);
                 s.allows_compression = false;
                 count += 1;
             }
