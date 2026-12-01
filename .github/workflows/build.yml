@@ -45,20 +45,25 @@ jobs:
       - name: Install npm packages
         run: npm ci
 
+      # Every push to main publishes (or refreshes) the release for the version in tauri.conf.json.
       - name: Build and publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "PDF editor ${{ github.ref_name }}"
-          releaseBody: "아래 Assets에서 `PDF.editor_..._x64-setup.exe` 파일을 내려받아 실행하면 설치됩니다."
+          tagName: v__VERSION__
+          releaseName: "PDF editor v__VERSION__"
+          releaseBody: |
+            ## 설치 방법
+            1. 아래 **Assets**에서 `PDF.editor_x.y.z_x64-setup.exe` 파일을 내려받습니다.
+            2. 내려받은 파일을 실행하면 관리자 권한 없이 설치됩니다.
+            3. "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요.
           releaseDraft: false
           prerelease: false
 
       - name: Build (test build)
-        if: "!startsWith(github.ref, 'refs/tags/v')"
+        if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v')
         run: npx tauri build
 
       - name: Upload installer
