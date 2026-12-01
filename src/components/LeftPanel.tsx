@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { create } from "zustand";
 import * as I from "@fluentui/react-icons";
 import { Button, Checkbox, Input, Spinner, Tooltip, Dropdown, Option } from "@fluentui/react-components";
 import { api, pageUrl, errMsg, type AnnotInfo, type AttachmentInfo, type OutlineItem } from "../api";
@@ -102,32 +103,58 @@ function SearchPanel({ d }: { d: DocView }) {
 }
 
 // ---------------------------------------------------------------- thumbnails
-export function Thumb({ d, page, width, onClick, onDrop, dropBefore, selected }: { d: DocView; page: number; width: number; onClick: (e: React.MouseEvent) => void; onDrop?: (from: number[], to: number) => void; dropBefore?: boolean; selected: boolean }) {
+// Page reordering uses pointer events (HTML5 drag & drop is unavailable while the
+// window accepts file drops on Windows).
+export const useThumbDrag = create<{ from: number[] | null; over: number | null; docId: number | null }>(() => ({ from: null, over: null, docId: null }));
+let dragJustEnded = false;
+
+function startThumbDrag(e: React.PointerEvent, d: DocView, page: number, horizontal: boolean) {
+  if (e.button !== 0) return;
+  const sx = e.clientX, sy = e.clientY;
+  let dragging = false;
+  const move = (ev: PointerEvent) => {
+    if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 7) return;
+    if (!dragging) {
+      dragging = true;
+      const sel = d.selPages.includes(page) ? d.selPages : [page];
+      useThumbDrag.setState({ from: sel, docId: d.info.id });
+      document.body.style.cursor = "grabbing";
+    }
+    const el = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest("[data-thumb]") as HTMLElement | null;
+    if (!el) return useThumbDrag.setState({ over: null });
+    let over = parseInt(el.dataset.thumb!);
+    const r = el.getBoundingClientRect();
+    if (el.dataset.end !== "1" && (horizontal ? ev.clientX > r.left + r.width / 2 : ev.clientY > r.top + r.height / 2)) over += 1;
+    useThumbDrag.setState({ over });
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    document.body.style.cursor = "";
+    const st = useThumbDrag.getState();
+    useThumbDrag.setState({ from: null, over: null, docId: null });
+    if (dragging) {
+      dragJustEnded = true;
+      setTimeout(() => (dragJustEnded = false), 50);
+      if (st.from && st.over != null) dropPages(d, st.from, st.over);
+    }
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+}
+
+export function Thumb({ d, page, width, onClick, horizontal, selected }: { d: DocView; page: number; width: number; onClick: (e: React.MouseEvent) => void; horizontal?: boolean; selected: boolean }) {
   const pm = d.info.pages[page];
   const h = (width * pm.h) / pm.w;
-  const [over, setOver] = useState(false);
+  const over = useThumbDrag((s) => s.docId === d.info.id && s.from != null && s.over === page);
   const scale = Math.min(2, (width * (window.devicePixelRatio || 1)) / pm.w);
   const q = Math.ceil(scale * 8) / 8;
   return (
     <div
-      className={"thumb" + (d.page === page ? " cur" : "") + (selected ? " sel" : "") + (over || dropBefore ? " drop-before" : "")}
-      onClick={onClick}
-      draggable={!!onDrop}
-      onDragStart={(e) => {
-        const sel = d.selPages.includes(page) ? d.selPages : [page];
-        e.dataTransfer.setData("text/pdf-pages", JSON.stringify(sel));
-        e.dataTransfer.effectAllowed = "move";
-      }}
-      onDragOver={(e) => { if (onDrop && e.dataTransfer.types.includes("text/pdf-pages")) { e.preventDefault(); setOver(true); } }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        setOver(false);
-        const raw = e.dataTransfer.getData("text/pdf-pages");
-        if (raw && onDrop) {
-          e.preventDefault();
-          onDrop(JSON.parse(raw), page);
-        }
-      }}
+      data-thumb={page}
+      className={"thumb" + (d.page === page ? " cur" : "") + (selected ? " sel" : "") + (over ? " drop-before" : "")}
+      onClick={(e) => { if (!dragJustEnded) onClick(e); }}
+      onPointerDown={(e) => startThumbDrag(e, d, page, !!horizontal)}
       onContextMenu={(e) => {
         e.preventDefault();
         if (!d.selPages.includes(page)) updateDoc(d.info.id, { selPages: [page], page });
@@ -149,6 +176,13 @@ export function Thumb({ d, page, width, onClick, onDrop, dropBefore, selected }:
       <div className="tlabel">{pm.label}{pm.label !== String(page + 1) ? ` (${page + 1})` : ""}</div>
     </div>
   );
+}
+
+function EndDrop({ d }: { d: DocView }) {
+  const over = useThumbDrag((s) => s.docId === d.info.id && s.from != null && s.over === d.info.pages.length);
+  const dragging = useThumbDrag((s) => s.from != null);
+  if (!dragging) return null;
+  return <div data-thumb={d.info.pages.length} data-end="1" style={{ height: 30, width: "80%", borderTop: over ? "4px solid #7A5AC0" : "2px dashed #CCBDEE" }} />;
 }
 
 export function selectThumb(d: DocView, page: number, e: React.MouseEvent, scroll = true) {
@@ -185,8 +219,9 @@ function Thumbnails({ d }: { d: DocView }) {
   return (
     <div className="thumbs" ref={ref}>
       {d.info.pages.map((_, i) => (
-        <Thumb key={i} d={d} page={i} width={width} selected={d.selPages.includes(i)} onClick={(e) => selectThumb(d, i, e)} onDrop={(from, to) => dropPages(d, from, to)} />
+        <Thumb key={i} d={d} page={i} width={width} selected={d.selPages.includes(i)} onClick={(e) => selectThumb(d, i, e)} />
       ))}
+      <EndDrop d={d} />
     </div>
   );
 }

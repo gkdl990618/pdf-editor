@@ -166,13 +166,13 @@ export function Organizer({ d }: { d: DocView }) {
   return (
     <div className="organizer" onClick={(e) => { if (e.target === e.currentTarget) updateDoc(d.info.id, { selPages: [] }); }}>
       {d.info.pages.map((_, i) => (
-        <Thumb key={i} d={d} page={i} width={size} selected={d.selPages.includes(i)} onClick={(e) => { selectThumb(d, i, e, false); updateDoc(d.info.id, { page: i }); }} onDrop={(from, to) => dropPages(d, from, to)} />
+        <Thumb key={i} d={d} page={i} width={size} horizontal selected={d.selPages.includes(i)} onClick={(e) => { selectThumb(d, i, e, false); updateDoc(d.info.id, { page: i }); }} />
       ))}
       <div
+        data-thumb={d.info.pages.length}
+        data-end="1"
         style={{ width: size, height: (size * 1.41), border: "2px dashed #CCBDEE", borderRadius: 6, display: "grid", placeItems: "center", color: "#8b7aa8", cursor: "pointer" }}
         onClick={() => openDialog("insert", { mode: "blank", at: d.info.pages.length })}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => { const raw = e.dataTransfer.getData("text/pdf-pages"); if (raw) dropPages(d, JSON.parse(raw), d.info.pages.length); }}
       >
         <div style={{ textAlign: "center" }}><I.AddRegular fontSize={28} /><div>페이지 추가</div></div>
       </div>
