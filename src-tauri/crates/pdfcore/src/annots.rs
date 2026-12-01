@@ -1442,16 +1442,36 @@ pub fn build_ap(lo: &mut Document, d: &mut Dictionary, gn: &PageGeom) -> Result<
             }
         }
         "Link" => {
-            if m.border && w > 0.0 {
+            let label = m.text.trim();
+            let border = m.border && w > 0.0;
+            if !border && label.is_empty() {
+                d.remove(b"AP");
+                return Ok(());
+            }
+            let rd = gn.rect_to_display(rect);
+            let (bw, bh) = (rd[2] - rd[0], rd[3] - rd[1]);
+            c.q().cm(&gn.box_matrix(rd));
+            if border {
                 c.stroke_color(color).line_width(w);
                 if m.dash {
                     c.dash(3.0, 2.0);
                 }
-                c.rect(rect[0] + w / 2.0, rect[1] + w / 2.0, rect[2] - rect[0] - w, rect[3] - rect[1] - w).stroke();
-            } else {
-                d.remove(b"AP");
-                return Ok(());
+                c.rect(w / 2.0, w / 2.0, bw - w, bh - w).stroke();
+                if m.dash {
+                    c.op("[] 0 d");
+                }
             }
+            if !label.is_empty() {
+                // visible link text (default black), vertically centred in the box
+                let st_ = m.style.clone().unwrap_or_else(|| TextStyle { color: "#000000".into(), ..Default::default() });
+                let pad = 2.0 + if border { w } else { 0.0 };
+                c.rect(0.0, 0.0, bw, bh).op("W n");
+                let f = fs.style_font(&st_)?;
+                let (lines, _, block_h) = measure_block(&mut fs, f, label, &st_, Some((bw - pad * 2.0).max(st_.size)));
+                let top = ((bh + block_h) / 2.0).min(bh - pad).max(block_h.min(bh));
+                fs.draw_lines(&mut c, f, &lines, &st_, pad, top, bw - pad * 2.0);
+            }
+            c.qq();
         }
         _ => return Ok(()),
     }

@@ -104,3 +104,40 @@ pub fn image_object_size(lo: &Document, id: ObjectId) -> Option<(f32, f32)> {
     Some((d.get(b"Width").ok()?.as_float().ok()?, d.get(b"Height").ok()?.as_float().ok()?))
 }
 
+
+/// Encode an embedded image XObject back to a file: JPEG passthrough, otherwise PNG (with SMask alpha).
+pub fn export_image(lo: &Document, id: ObjectId) -> Result<(Vec<u8>, &'static str)> {
+    let s = lo.get_object(id).and_then(|o| o.as_stream()).map_err(|_| anyhow!("이미지를 찾을 수 없음"))?;
+    let d = &s.dict;
+    let filters = s.filters().unwrap_or_default();
+    if filters == [b"DCTDecode".as_slice()] {
+        return Ok((s.content.clone(), "jpg"));
+    }
+    let w = d.get(b"Width").and_then(|o| o.as_i64()).map_err(|_| anyhow!("이미지 크기 정보가 없음"))? as u32;
+    let h = d.get(b"Height").and_then(|o| o.as_i64()).map_err(|_| anyhow!("이미지 크기 정보가 없음"))? as u32;
+    let raw = s.decompressed_content().map_err(|_| anyhow!("이미지 압축을 풀 수 없음"))?;
+    let gray = matches!(d.get(b"ColorSpace").ok().and_then(|o| o.as_name().ok()), Some(b"DeviceGray"));
+    let n = (w * h) as usize;
+    let mut rgba = image::RgbaImage::new(w, h);
+    for i in 0..n {
+        let px = if gray {
+            let v = *raw.get(i).unwrap_or(&0);
+            [v, v, v, 255]
+        } else {
+            [*raw.get(i * 3).unwrap_or(&0), *raw.get(i * 3 + 1).unwrap_or(&0), *raw.get(i * 3 + 2).unwrap_or(&0), 255]
+        };
+        rgba.put_pixel((i as u32) % w, (i as u32) / w, image::Rgba(px));
+    }
+    if let Ok(smask) = d.get(b"SMask").and_then(|o| o.as_reference()) {
+        if let Ok(ms) = lo.get_object(smask).and_then(|o| o.as_stream()) {
+            if let Ok(a) = ms.decompressed_content() {
+                for (i, p) in rgba.pixels_mut().enumerate() {
+                    p.0[3] = *a.get(i).unwrap_or(&255);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    DynamicImage::ImageRgba8(rgba).write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png)?;
+    Ok((out, "png"))
+}

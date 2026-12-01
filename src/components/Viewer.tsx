@@ -231,7 +231,7 @@ export default function Viewer({ docId }: { docId: number }) {
       className="viewer"
       ref={ref}
       tabIndex={0}
-      style={{ background: bg, cursor: tool === "hand" ? (pan.current ? "grabbing" : "grab") : undefined }}
+      style={{ background: bg.toUpperCase() === "#ECE8F4" ? "var(--t-ECE8F4)" : bg, cursor: tool === "hand" ? (pan.current ? "grabbing" : "grab") : undefined }}
       onScroll={onScroll}
       onWheel={onWheel}
       onPointerDown={onPointerDown}
@@ -272,12 +272,12 @@ function Rulers({ scale, rows, canvasW, pages, single, curRow }: { scale: number
   const ticks: React.ReactNode[] = [];
   for (let i = 0; i * cm <= p.w * scale + 0.5; i++) {
     ticks.push(
-      <div key={i} style={{ position: "absolute", left: left + i * cm, top: 0, height: 18, borderLeft: "1px solid #9C81D5" }}>
-        <span style={{ position: "absolute", left: 2, top: 1, fontSize: 9, color: "#5b4c75" }}>{i}</span>
+      <div key={i} style={{ position: "absolute", left: left + i * cm, top: 0, height: 18, borderLeft: "1px solid var(--t-9C81D5)" }}>
+        <span style={{ position: "absolute", left: 2, top: 1, fontSize: 9, color: "var(--t-5B4C75)" }}>{i}</span>
       </div>,
     );
     if (cm > 30)
-      ticks.push(<div key={"h" + i} style={{ position: "absolute", left: left + (i + 0.5) * cm, top: 11, height: 7, borderLeft: "1px solid #BCA9E6" }} />);
+      ticks.push(<div key={"h" + i} style={{ position: "absolute", left: left + (i + 0.5) * cm, top: 11, height: 7, borderLeft: "1px solid var(--t-BCA9E6)" }} />);
   }
   const onDbl = (e: React.MouseEvent) => {
     const el = (e.currentTarget as HTMLElement).parentElement!;

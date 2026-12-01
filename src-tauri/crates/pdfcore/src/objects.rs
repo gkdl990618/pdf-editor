@@ -236,3 +236,10 @@ pub fn delete(lo: &mut Document, page_id: ObjectId, id: &str) -> Result<()> {
     remove_page_xobject(lo, page_id, &xname(id))?;
     Ok(())
 }
+
+/// The picture of an image object as an encoded file: (bytes, extension). Used for copy & paste.
+pub fn image_file(lo: &Document, page_id: ObjectId, id: &str) -> Result<(Vec<u8>, &'static str)> {
+    let (_, f) = find_all(lo, page_id).into_iter().find(|(i, _)| i == id).ok_or_else(|| anyhow!("개체를 찾을 수 없음"))?;
+    let img_id = f.image.ok_or_else(|| anyhow!("이미지 개체가 아님"))?;
+    crate::images::export_image(lo, img_id)
+}

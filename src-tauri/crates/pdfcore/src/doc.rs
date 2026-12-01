@@ -46,6 +46,7 @@ pub struct DocInfo {
     pub version: String,
     pub was_encrypted: bool,
     pub file_size: u64,
+    pub secured: bool,
 }
 
 pub enum Changed {
@@ -99,6 +100,8 @@ pub struct Doc {
     pub view_rot: i32,
     pub text_cache: HashMap<usize, Arc<crate::text::PageText>>,
     pub was_encrypted: bool,
+    /// password protection applied when saving
+    pub security: Option<crate::security::Security>,
 }
 
 fn load_lopdf(bytes: &[u8], password: Option<&str>) -> Result<(Document, bool), OpenError> {
@@ -173,6 +176,7 @@ impl Doc {
             view_rot: 0,
             text_cache: HashMap::new(),
             was_encrypted,
+            security: None,
         };
         normalize(&mut doc.lo)?;
         if doc.cur.is_empty() {
@@ -204,6 +208,7 @@ impl Doc {
             view_rot: 0,
             text_cache: HashMap::new(),
             was_encrypted: false,
+            security: None,
         };
         doc.reload_pdfium()?;
         doc.recompute_pages()?;
@@ -285,6 +290,7 @@ impl Doc {
             version: self.lo.version.clone(),
             was_encrypted: self.was_encrypted,
             file_size: self.cur.len() as u64,
+            secured: self.security.is_some(),
         }
     }
 
@@ -392,8 +398,13 @@ impl Doc {
         set_producer(&mut lo);
         lo.prune_objects();
         lo.compress();
-        let modern = lo.version.as_str() >= "1.5" || version.is_none();
-        let bytes = crate::compress::save_compact(&mut lo, modern)?;
+        let bytes = match &self.security {
+            Some(sec) => crate::security::encrypted_bytes(&lo, sec)?,
+            None => {
+                let modern = lo.version.as_str() >= "1.5" || version.is_none();
+                crate::compress::save_compact(&mut lo, modern)?
+            }
+        };
         write_atomic(path, &bytes)?;
         self.path = Some(path.to_path_buf());
         self.name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();

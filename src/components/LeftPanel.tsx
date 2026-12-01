@@ -182,7 +182,7 @@ function EndDrop({ d }: { d: DocView }) {
   const over = useThumbDrag((s) => s.docId === d.info.id && s.from != null && s.over === d.info.pages.length);
   const dragging = useThumbDrag((s) => s.from != null);
   if (!dragging) return null;
-  return <div data-thumb={d.info.pages.length} data-end="1" style={{ height: 30, width: "80%", borderTop: over ? "4px solid #7A5AC0" : "2px dashed #CCBDEE" }} />;
+  return <div data-thumb={d.info.pages.length} data-end="1" style={{ height: 30, width: "80%", borderTop: over ? "4px solid var(--t-7A5AC0)" : "2px dashed var(--t-CCBDEE)" }} />;
 }
 
 export function selectThumb(d: DocView, page: number, e: React.MouseEvent, scroll = true) {
@@ -351,7 +351,7 @@ function Bookmarks({ d }: { d: DocView }) {
     });
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <div className="row" style={{ gap: 0, padding: "4px 4px", borderBottom: "1px solid #EEE8F7", flexWrap: "wrap" }}>
+      <div className="row" style={{ gap: 0, padding: "4px 4px", borderBottom: "1px solid var(--t-EEE8F7)", flexWrap: "wrap" }}>
         <Tooltip content="현재 페이지에 북마크 추가" relationship="label"><Button size="small" appearance="subtle" icon={<I.BookmarkAddRegular />} onClick={add} /></Tooltip>
         <Tooltip content="이름 바꾸기" relationship="label"><Button size="small" appearance="subtle" icon={<I.RenameRegular />} disabled={!sel} onClick={() => sel && setRenaming(sel.join("."))} /></Tooltip>
         <Tooltip content="삭제" relationship="label"><Button size="small" appearance="subtle" icon={<I.DeleteRegular />} disabled={!sel} onClick={() => { if (sel && items) { save(removeAt(items, sel)); setSel(null); } }} /></Tooltip>
@@ -398,7 +398,7 @@ function Comments({ d }: { d: DocView }) {
   const shown = (list ?? []).filter((x) => filter === "all" || x.a.model.kind === filter);
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <div className="row" style={{ padding: 6, borderBottom: "1px solid #EEE8F7" }}>
+      <div className="row" style={{ padding: 6, borderBottom: "1px solid var(--t-EEE8F7)" }}>
         <Dropdown size="small" style={{ minWidth: 120 }} value={filter === "all" ? "모든 주석" : KIND_LABEL[filter] ?? filter} selectedOptions={[filter]} onOptionSelect={(_, v) => setFilter(v.optionValue as string)}>
           <Option value="all">모든 주석</Option>
           {kinds.map((k) => <Option key={k} value={k}>{KIND_LABEL[k] ?? k}</Option>)}
@@ -418,7 +418,7 @@ function Comments({ d }: { d: DocView }) {
               </span>
               <span className="muted">{page + 1}쪽</span>
             </div>
-            {(a.model.kind === "freetext" ? a.model.text : a.model.contents) && <div style={{ fontSize: 12, whiteSpace: "pre-wrap", color: "#3b2d55", userSelect: "text" }}>{a.model.kind === "freetext" ? a.model.text : a.model.contents}</div>}
+            {(a.model.kind === "freetext" ? a.model.text : a.model.contents) && <div style={{ fontSize: 12, whiteSpace: "pre-wrap", color: "var(--t-3B2D55)", userSelect: "text" }}>{a.model.kind === "freetext" ? a.model.text : a.model.contents}</div>}
             <div className="muted">{a.model.author}{a.modified ? ` · ${fmtDate(a.modified)}` : ""}</div>
           </div>
         ))}
@@ -459,23 +459,86 @@ function Attachments({ d }: { d: DocView }) {
 }
 
 // ---------------------------------------------------------------- panel shell
-const PANELS: { id: "thumbs" | "bookmarks" | "comments" | "attachments" | "search"; label: string; icon: React.ReactElement }[] = [
+type PanelId = "thumbs" | "bookmarks" | "comments" | "attachments" | "search" | "compare";
+const PANELS: { id: PanelId; label: string; icon: React.ReactElement }[] = [
   { id: "thumbs", label: "페이지 썸네일", icon: <I.ImageMultipleRegular /> },
   { id: "bookmarks", label: "북마크", icon: <I.BookmarkRegular /> },
   { id: "comments", label: "주석", icon: <I.CommentRegular /> },
   { id: "attachments", label: "첨부 파일", icon: <I.AttachRegular /> },
   { id: "search", label: "검색", icon: <I.SearchRegular /> },
 ];
+const COMPARE_PANEL = { id: "compare" as PanelId, label: "비교 결과", icon: <I.SplitVerticalRegular /> };
+
+// ---------------------------------------------------------------- compare results
+function ComparePanel() {
+  const cmp = useApp((s) => s.compare);
+  const docs = useApp((s) => s.docs);
+  const [filter, setFilter] = useState<"all" | "insert" | "delete" | "replace">("all");
+  const [cur, setCur] = useState(-1);
+  if (!cmp) return <div className="muted" style={{ padding: 12 }}>[도구 → PDF 비교]로 두 문서를 비교하세요.</div>;
+  const leftOpen = !!docs[cmp.left];
+  const rightOpen = !!docs[cmp.right];
+  const items = cmp.items.map((it, i) => ({ it, i })).filter(({ it }) => filter === "all" || it.kind === filter);
+  const go = (i: number) => {
+    const it = cmp.items[i];
+    if (!it) return;
+    setCur(i);
+    if (leftOpen) requestScroll(cmp.left, it.old_page, Math.max(0, it.old_top - 40));
+    if (rightOpen) requestScroll(cmp.right, it.new_page, Math.max(0, it.new_top - 40));
+  };
+  const step = (dir: 1 | -1) => {
+    if (!items.length) return;
+    const pos = items.findIndex((x) => x.i === cur);
+    const next = items[(pos + dir + items.length) % items.length] ?? items[0];
+    go(next.i);
+  };
+  const label = { insert: "추가", delete: "삭제", replace: "변경" } as const;
+  const st = cmp.stats;
+  return (
+    <div className="compare-panel">
+      <div className="compare-stats">
+        <span className="cbadge ins">추가 {st.inserted}</span>
+        <span className="cbadge del">삭제 {st.deleted}</span>
+        <span className="cbadge rep">변경 {st.replaced}</span>
+      </div>
+      <div className="row" style={{ gap: 4, padding: "0 8px 6px" }}>
+        <Dropdown size="small" style={{ minWidth: 90 }} value={{ all: "모두", insert: "추가", delete: "삭제", replace: "변경" }[filter]} selectedOptions={[filter]} onOptionSelect={(_, v) => setFilter(v.optionValue as typeof filter)}>
+          <Option value="all">모두</Option><Option value="insert">추가</Option><Option value="delete">삭제</Option><Option value="replace">변경</Option>
+        </Dropdown>
+        <Button size="small" icon={<I.ArrowUpRegular />} onClick={() => step(-1)} title="이전 차이" />
+        <Button size="small" icon={<I.ArrowDownRegular />} onClick={() => step(1)} title="다음 차이" />
+        <div style={{ flex: 1 }} />
+        <Button size="small" appearance="subtle" onClick={() => useApp.setState({ compare: null, left: "thumbs" })}>닫기</Button>
+      </div>
+      {(!leftOpen || !rightOpen) && <div className="muted" style={{ padding: "0 10px 6px", fontSize: 11.5 }}>비교 사본 중 하나가 닫혀 있습니다.</div>}
+      <div className="compare-list">
+        {items.length === 0 && <div className="muted" style={{ padding: 10 }}>차이가 없습니다.</div>}
+        {items.map(({ it, i }) => (
+          <div key={i} className={"citem" + (i === cur ? " on" : "")} onClick={() => go(i)}>
+            <div className="row" style={{ gap: 6 }}>
+              <span className={`cbadge ${it.kind === "insert" ? "ins" : it.kind === "delete" ? "del" : "rep"}`}>{label[it.kind]}</span>
+              <span className="muted" style={{ fontSize: 11 }}>{it.kind === "insert" ? `새 ${it.new_page + 1}쪽` : it.kind === "delete" ? `이전 ${it.old_page + 1}쪽` : `${it.old_page + 1}쪽 → ${it.new_page + 1}쪽`}</span>
+            </div>
+            {it.old_text && <div className="ctext del">{it.old_text.length > 120 ? it.old_text.slice(0, 120) + "…" : it.old_text}</div>}
+            {it.new_text && <div className="ctext ins">{it.new_text.length > 120 ? it.new_text.slice(0, 120) + "…" : it.new_text}</div>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function LeftPanel() {
   const left = useApp((s) => s.left);
+  const hasCompare = useApp((s) => s.compare != null);
+  const panels = hasCompare ? [...PANELS, COMPARE_PANEL] : PANELS;
   const d = useApp((s) => (s.active != null ? s.docs[s.active] : null));
   const width = useApp((s) => s.settings.ui.leftWidth);
   const drag = useRef<{ x: number; w: number } | null>(null);
   return (
     <>
       <div className="lrail">
-        {PANELS.map((p) => (
+        {panels.map((p) => (
           <Tooltip key={p.id} content={p.label} relationship="label" positioning="after">
             <button className={left === p.id ? "on" : ""} onClick={() => useApp.setState({ left: left === p.id ? null : p.id })}>{p.icon}</button>
           </Tooltip>
@@ -485,7 +548,7 @@ export default function LeftPanel() {
         <>
           <div className="lpanel" style={{ width }}>
             <div className="phead">
-              <span>{PANELS.find((p) => p.id === left)?.label}</span>
+              <span>{panels.find((p) => p.id === left)?.label}</span>
               <Button size="small" appearance="subtle" icon={<I.DismissRegular />} onClick={() => useApp.setState({ left: null })} />
             </div>
             <div className="pbody">
@@ -494,6 +557,7 @@ export default function LeftPanel() {
               {left === "comments" && <Comments d={d} />}
               {left === "attachments" && <Attachments d={d} />}
               {left === "search" && <SearchPanel d={d} />}
+              {left === "compare" && <ComparePanel />}
             </div>
           </div>
           <div

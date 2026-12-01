@@ -2,9 +2,9 @@ import { open as openDlg, save as saveDlg } from "@tauri-apps/plugin-dialog";
 import { openPath as openExternal, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { api, errMsg, type AnnotModel, type DocInfo, type ObjModel, type Rect } from "./api";
+import { api, errMsg, type AnnotModel, type DocInfo, type ObjModel, type Rect, type Pt } from "./api";
 import {
-  useApp, activeDoc, applyInfo, addDoc, run, toast, updateDoc, openDialog, confirmBox, openPath, requestScroll, getOpts, scaleOf, setTool,
+  useApp, activeDoc, applyInfo, addDoc, run, toast, updateDoc, openDialog, confirmBox, openPath, requestScroll, getOpts, scaleOf, setTool, uid,
   type DocView, type Tool,
 } from "./store";
 import { viewers, fitZoom, computeRows, rowOfPage } from "./components/Viewer";
@@ -37,9 +37,38 @@ export async function pickSave(defaultPath: string, filters = PDF_FILTER): Promi
   return (await saveDlg({ defaultPath, filters })) ?? null;
 }
 
+export const OFFICE_EXT = ["doc", "docx", "docm", "rtf", "odt", "txt", "xls", "xlsx", "xlsm", "csv", "ods", "ppt", "pptx", "pptm", "pps", "ppsx", "odp", "hwp", "hwpx"];
+export const isOfficeFile = (p: string) => OFFICE_EXT.includes((p.split(".").pop() ?? "").toLowerCase());
+
 export async function openFiles() {
-  const files = await pickPdf(true);
-  for (const f of files) await openPath(f);
+  const files = await pickFiles([
+    { name: "지원하는 모든 파일", extensions: ["pdf", ...OFFICE_EXT] },
+    { name: "PDF 문서", extensions: ["pdf"] },
+    { name: "Word·Excel·PowerPoint·한글 문서", extensions: OFFICE_EXT },
+  ], true);
+  for (const f of files) {
+    if (isOfficeFile(f)) await convertAndOpen(f);
+    else await openPath(f);
+  }
+}
+
+const APP_OF: Record<string, string> = { doc: "Word", docx: "Word", docm: "Word", rtf: "Word", odt: "Word", txt: "Word", xls: "Excel", xlsx: "Excel", xlsm: "Excel", csv: "Excel", ods: "Excel", ppt: "PowerPoint", pptx: "PowerPoint", pptm: "PowerPoint", pps: "PowerPoint", ppsx: "PowerPoint", odp: "PowerPoint", hwp: "한글", hwpx: "한글" };
+
+/** Office / 한글 file → PDF (next to the original, with the installed program) → open it. */
+export async function convertAndOpen(path: string) {
+  const ext = (path.split(".").pop() ?? "").toLowerCase();
+  const app = APP_OF[ext] ?? "Office";
+  const out = await run(`${app}(으)로 PDF 변환하는 중… (프로그램이 잠시 실행될 수 있습니다)`, async () => {
+    try {
+      return await api.convertToPdf(path);
+    } catch (e) {
+      const m = errMsg(e);
+      throw new Error(m === "UNSUPPORTED" ? "Office·한글 변환은 Windows에서만 가능합니다" : m);
+    }
+  });
+  if (!out) return;
+  await openPath(out);
+  toast(`PDF로 변환해 저장했습니다: ${out.split(/[\\/]/).pop()}`, "success", { label: "폴더 열기", run: () => reveal(out) });
 }
 
 export async function newBlank() {
@@ -270,6 +299,130 @@ export async function copySelection() {
     await copyText(s.text);
     toast("복사했습니다", "success");
   }
+}
+
+// ---------------------------------------------------------------- copy / cut / paste of annotations and objects
+
+type Clip = { docId: number; page: number; rect: Rect; marker: string } & (
+  | { kind: "annot"; model: AnnotModel }
+  | { kind: "raw" }
+  | { kind: "obj"; model: ObjModel }
+);
+let clip: Clip | null = null;
+let pasteCount = 0;
+const MARK = "\u2063PDF editor 개체\u2063";
+
+function shiftAnnot(m: AnnotModel, dx: number, dy: number): AnnotModel {
+  const sr = (r: Rect): Rect => [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy];
+  const sp = (p: Pt): Pt => [p[0] + dx, p[1] + dy];
+  return { ...m, rect: sr(m.rect), rects: m.rects.map(sr), paths: m.paths.map((pa) => pa.map(sp)), points: m.points.map(sp) };
+}
+
+/** Ctrl+C / Ctrl+X: selected annotation or object (or the selected text). */
+export async function copyItem(cut = false) {
+  const d = activeDoc();
+  if (!d) return;
+  if (!d.sel) {
+    if (!cut) await copySelection();
+    return;
+  }
+  const { kind, page, id } = d.sel;
+  const docId = d.info.id;
+  try {
+    if (kind === "annot") {
+      const a = (await api.annots(docId, page)).find((x) => x.id === id);
+      if (!a) return;
+      if (a.editable) {
+        const model: AnnotModel = JSON.parse(JSON.stringify(a.model));
+        if (model.kind === "file") model.file_path = await api.attachmentTemp(docId, `annot:${a.id}`, model.file_name ?? "");
+        const txt = model.kind === "freetext" ? model.text : model.kind === "note" ? model.contents : "";
+        clip = { kind: "annot", model, docId, page, rect: model.rect, marker: txt.trim() ? txt : MARK + uid() };
+      } else {
+        await api.clipCopyAnnot(docId, page, id);
+        clip = { kind: "raw", docId, page, rect: a.model.rect, marker: MARK + uid() };
+      }
+    } else {
+      const o = (await api.objects(docId, page)).find((x) => x.id === id);
+      if (!o) return;
+      const model: ObjModel = JSON.parse(JSON.stringify(o.model));
+      if (model.kind === "image") model.image = await api.objectImageTemp(docId, page, id);
+      clip = { kind: "obj", model, docId, page, rect: model.rect, marker: model.kind === "text" && model.text.trim() ? model.text : MARK + uid() };
+    }
+    await api.clipboardSetText(clip.marker);
+    pasteCount = 0;
+    if (cut) await deleteSelection();
+    toast(cut ? "잘라냈습니다" : "복사했습니다", "success");
+  } catch (e) {
+    toast(errMsg(e), "error");
+  }
+}
+
+/** Ctrl+V: our copied item, else a picture or text from the system clipboard, onto the current page. */
+export async function pasteItem() {
+  const d = activeDoc();
+  if (!d) return;
+  const page = d.page;
+  const pm = d.info.pages[page];
+  let sys = "";
+  try {
+    sys = await api.clipboardGetText();
+  } catch {
+    /* no text */
+  }
+  if (clip && sys === clip.marker) {
+    pasteCount++;
+    const same = clip.docId === d.info.id && clip.page === page;
+    const r = clip.rect;
+    let dx = same ? 12 * pasteCount : 0;
+    let dy = same ? 12 * pasteCount : 0;
+    // keep it on the page
+    dx = Math.max(-r[0], Math.min(dx, pm.w - r[2]));
+    dy = Math.max(-r[1], Math.min(dy, pm.h - r[3]));
+    if (clip.kind === "annot") {
+      const id = await createAnnot(page, shiftAnnot(clip.model, dx, dy));
+      if (id) updateDoc(d.info.id, { sel: { kind: "annot", page, id } });
+    } else if (clip.kind === "obj") {
+      const m = clip.model;
+      await addObject(page, { ...m, rect: [m.rect[0] + dx, m.rect[1] + dy, m.rect[2] + dx, m.rect[3] + dy] });
+    } else {
+      const res = await run(null, () => api.clipPasteAnnot(d.info.id, page, dx, dy));
+      if (res) {
+        applyInfo(res.info);
+        updateDoc(d.info.id, { sel: { kind: "annot", page, id: res.id } });
+      }
+    }
+    return;
+  }
+  const style = getOpts("add-text").style;
+  if (sys.trim()) {
+    const x = pm.w * 0.1;
+    const y = pm.h * 0.4;
+    await addObject(page, { kind: "text", rect: [x, y, pm.w * 0.9, y + style.size * 1.6], text: sys, style, opacity: 1, fill: null, border: null, border_width: 0 });
+    return;
+  }
+  const img = await api.clipboardImageTemp().catch(() => null);
+  if (img) {
+    let w = img.width * 0.75;
+    let h = img.height * 0.75;
+    const sc = Math.min(1, (pm.w * 0.7) / w, (pm.h * 0.7) / h);
+    w *= sc;
+    h *= sc;
+    const x = (pm.w - w) / 2;
+    const y = (pm.h - h) / 2;
+    await addObject(page, { kind: "image", rect: [x, y, x + w, y + h], text: "", style, opacity: 1, image: img.path, fill: null, border: null, border_width: 0 });
+    return;
+  }
+  toast("붙여 넣을 내용이 없습니다", "info");
+}
+
+/** Ctrl+A: all text of the current page. */
+export async function selectAllText() {
+  const d = activeDoc();
+  if (!d) return;
+  const page = d.page;
+  const rev = d.info.pages[page].rev;
+  const t = peekText(d.info.id, page, rev) ?? (await getText(d.info.id, page, rev));
+  if (t && t.chars.length) updateDoc(d.info.id, { sel: null, textSel: { page, start: 0, end: t.chars.length } });
 }
 
 export async function markupSelection(kind: "highlight" | "underline" | "strikeout" | "squiggly") {

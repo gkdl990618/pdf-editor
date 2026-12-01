@@ -7,9 +7,10 @@ export interface PageMeta { w: number; h: number; rot: number; label: string; re
 export interface DocInfo {
   id: number; name: string; path: string | null; pages: PageMeta[];
   can_undo: boolean; can_redo: boolean; undo_label: string | null; redo_label: string | null;
-  dirty: boolean; view_rot: number; version: string; was_encrypted: boolean; file_size: number;
+  dirty: boolean; view_rot: number; version: string; was_encrypted: boolean; file_size: number; secured: boolean;
 }
 export interface PageText { chars: string[]; boxes: number[] }
+export interface TextLine { rect: Rect; text: string; style: TextStyle }
 export interface SearchHit { page: number; start: number; end: number; rects: Rect[]; context: string }
 
 export interface TextStyle {
@@ -54,11 +55,30 @@ export interface DocProps {
   title: string; author: string; subject: string; keywords: string; creator: string; producer: string;
   created: string; modified: string; version: string; pages: number; size: number; path: string | null; page_size: [number, number];
 }
-export type ClaudeEvent =
-  | { type: "status"; message: string }
-  | { type: "delta"; text: string }
-  | { type: "done"; input_tokens: number; output_tokens: number; stop_reason: string }
-  | { type: "error"; message: string };
+
+export interface Security {
+  user_password: string; owner_password: string;
+  allow_print: boolean; allow_copy: boolean; allow_modify: boolean; allow_annotate: boolean; allow_fill: boolean; allow_assemble: boolean;
+}
+export interface BatchJob {
+  action: "deco" | "security" | "rotate" | "compress" | "remove_annots" | "unlock";
+  deco: DecoParams | null; security: Security | null; rotate: number; subset: string; compress: CompressOpts | null;
+  password: string; out_dir: string; suffix: string; overwrite: boolean;
+}
+export interface BatchResult { input: string; output: string | null; error: string | null }
+export interface DiffItem { kind: "insert" | "delete" | "replace"; old_text: string; new_text: string; old_page: number; new_page: number; old_top: number; new_top: number }
+export interface CompareStats { inserted: number; deleted: number; replaced: number; old_words: number; new_words: number }
+export interface CompareOut { left: DocInfo; right: DocInfo; items: DiffItem[]; stats: CompareStats }
+export interface OcrSummary { info: DocInfo; done: number; skipped: number; words: number }
+export interface OfficeStatus { word: boolean; excel: boolean; powerpoint: boolean; hwp: boolean }
+export interface ConvertOpts { pages: number[]; images: boolean; page_breaks: boolean; skip_headers: boolean }
+export interface ExportOut { path: string; engine: "word" | "builtin"; note: string | null }
+export interface FieldInfo {
+  id: string; name: string; kind: "text" | "checkbox" | "radio" | "combo" | "list" | "button" | "signature";
+  value: string; on_value: string; checked: boolean; options: string[]; rect: Rect;
+  multiline: boolean; readonly: boolean; max_len: number; font_size: number;
+}
+export interface NewField { kind: "text" | "checkbox"; rect: Rect; name: string; multiline: boolean; font_size: number }
 
 export function pageUrl(doc: number, page: number, scale: number, rev: number, annots: boolean) {
   return convertFileSrc(`${doc}_${page}_${Math.round(scale * 1000)}_${rev}_${annots ? 1 : 0}`, "pdfpage");
@@ -138,26 +158,48 @@ export const api = {
   imageSize: (path: string) => call<[number, number]>("image_size", { path }),
   getSettings: () => call<Record<string, unknown>>("get_settings"),
   setSettings: (value: unknown) => call<void>("set_settings", { value }),
-  setApiKey: (key: string) => call<void>("set_api_key", { key }),
-  hasApiKey: () => call<boolean>("has_api_key"),
-  deleteApiKey: () => call<void>("delete_api_key"),
   storeAsset: (path: string) => call<string>("store_asset", { path }),
   writeText: (path: string, text: string) => call<void>("write_text_file", { path, text }),
-  claudeTest: (model: string) => call<string>("claude_test", { model }),
-  claudeCancel: (reqId: string) => call<void>("claude_cancel", { reqId }),
-  claudePrepareWeb: (req: Record<string, unknown>) => call<{ prompt: string; pdf_path: string | null; chars: number }>("claude_prepare_web", { req }),
+  aiPrepare: (req: Record<string, unknown>) => call<{ prompt: string; pdf_path: string | null; chars: number }>("ai_prepare", { req }),
   clipboardSetText: (text: string) => call<void>("clipboard_set_text", { text }),
   clipboardGetText: () => call<string>("clipboard_get_text"),
-  claudeViewSet: (visible: boolean, x: number, y: number, w: number, h: number) => call<void>("claude_view_set", { visible, x, y, w, h }),
-  claudeViewNewChat: () => call<void>("claude_view_new_chat"),
-  claudeViewFocus: () => call<void>("claude_view_focus"),
-  claudeViewReload: () => call<void>("claude_view_reload"),
-  claudeViewOpenExternal: () => call<void>("claude_view_open_external"),
-  claudeRun: (req: Record<string, unknown>, onEvent: (e: ClaudeEvent) => void) => {
-    const ch = new Channel<ClaudeEvent>();
-    ch.onmessage = onEvent;
-    return call<void>("claude_run", { req, onEvent: ch });
+  textLines: (id: number, page: number) => call<TextLine[]>("text_lines", { id, page }),
+  replaceText: (id: number, page: number, rect: Rect, text: string, style: TextStyle) => call<DocInfo>("replace_text", { id, page, rect, text, style }),
+  clipboardImageTemp: () => call<{ path: string; width: number; height: number } | null>("clipboard_image_temp"),
+  clipCopyAnnot: (id: number, page: number, annotId: string) => call<void>("clip_copy_annot", { id, page, annotId }),
+  clipPasteAnnot: (id: number, page: number, dx: number, dy: number) => call<{ info: DocInfo; id: string }>("clip_paste_annot", { id, page, dx, dy }),
+  objectImageTemp: (id: number, page: number, objId: string) => call<string>("object_image_temp", { id, page, objId }),
+  aiViewSet: (provider: string, visible: boolean, x: number, y: number, w: number, h: number) => call<void>("ai_view_set", { provider, visible, x, y, w, h }),
+  aiViewNewChat: (provider: string) => call<void>("ai_view_new_chat", { provider }),
+  aiViewFocus: () => call<void>("ai_view_focus"),
+  aiViewReload: () => call<void>("ai_view_reload"),
+  aiViewOpenExternal: (provider: string) => call<void>("ai_view_open_external", { provider }),
+  setSecurity: (id: number, security: Security | null) => call<DocInfo>("set_security", { id, security }),
+  getSecurity: (id: number) => call<Security | null>("get_security", { id }),
+  batchRun: (files: string[], job: BatchJob, onProgress: (p: { done: number; total: number; file: string }) => void) => {
+    const ch = new Channel<{ done: number; total: number; file: string }>();
+    ch.onmessage = onProgress;
+    return call<BatchResult[]>("batch_run", { files, job, onProgress: ch });
   },
+  compareDocs: (id: number, otherId: number | null, otherPath: string | null) => call<CompareOut>("compare_docs", { id, otherId, otherPath }),
+  ocrPages: (id: number, req: { pages: number[]; lang: string; skip_text: boolean }, onProgress: (p: [number, number]) => void) => {
+    const ch = new Channel<[number, number]>();
+    ch.onmessage = onProgress;
+    return call<OcrSummary>("ocr_pages", { id, req, onProgress: ch });
+  },
+  officeStatus: () => call<OfficeStatus>("office_status"),
+  convertToPdf: (path: string) => call<string>("convert_to_pdf", { path }),
+  exportOffice: (id: number, req: { format: string; path: string; opts: ConvertOpts; engine: string }, onProgress: (p: [number, number]) => void) => {
+    const ch = new Channel<[number, number]>();
+    ch.onmessage = onProgress;
+    return call<ExportOut>("export_office", { id, req, onProgress: ch });
+  },
+  listPdfs: (dir: string, recursive: boolean) => call<string[]>("list_pdfs", { dir, recursive }),
+  pageFields: (id: number, page: number) => call<FieldInfo[]>("page_fields", { id, page }),
+  setFieldValue: (id: number, page: number, widgetId: string, value: { text: string; checked: boolean }) => call<DocInfo>("set_field_value", { id, page, widgetId, value }),
+  addField: (id: number, page: number, field: NewField) => call<{ info: DocInfo; id: string }>("add_field", { id, page, field }),
+  moveField: (id: number, page: number, widgetId: string, rect: Rect) => call<DocInfo>("move_field", { id, page, widgetId, rect }),
+  deleteField: (id: number, page: number, widgetId: string) => call<DocInfo>("delete_field", { id, page, widgetId }),
 };
 
 export function errMsg(e: unknown): string {

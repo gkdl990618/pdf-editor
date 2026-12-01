@@ -5,7 +5,7 @@ export type Tool =
   | "select" | "hand" | "highlight" | "area" | "underline" | "strikeout" | "squiggly" | "caret"
   | "ink" | "eraser" | "typewriter" | "textbox" | "callout" | "square" | "circle" | "line" | "arrow"
   | "polygon" | "polyline" | "note" | "distance" | "perimeter" | "area_measure" | "stamp" | "file"
-  | "add-text" | "add-image" | "add-link" | "crop" | "zoom-area" | "screenshot";
+  | "add-text" | "add-image" | "add-link" | "crop" | "zoom-area" | "screenshot" | "edit-text" | "form-text" | "form-check";
 
 export type ViewMode = "single" | "continuous" | "two" | "two-continuous";
 
@@ -63,13 +63,22 @@ export interface Settings {
   position: string;
   recent: { path: string; name: string; time: number }[];
   print?: { fit: "fit" | "shrink" | "actual"; autoRotate: boolean; annots: boolean };
-  claude: { method: "web" | "api"; model: string; targetLang: string; summaryStyle: string; translateStyle: string; withPdf: boolean };
+  ai: { provider: AiProvider; targetLang: string; summaryStyle: string; translateStyle: string; withPdf: boolean };
   templates: Record<string, { name: string; params: Record<string, unknown> }[]>;
   stamps: CustomStamp[];
   signatures: Signature[];
   measure: MeasureModel;
   ui: { leftWidth: number; rightWidth: number; bg: string; zoom: number; mode: ViewMode; thumbSize: number };
+  /** colour theme id (theme.ts) */
+  theme: string;
 }
+
+export type AiProvider = "chatgpt" | "claude" | "gemini";
+export const AI_PROVIDERS: { id: AiProvider; name: string }[] = [
+  { id: "chatgpt", name: "ChatGPT" },
+  { id: "claude", name: "Claude" },
+  { id: "gemini", name: "Gemini" },
+];
 
 export const defaultStyle: TextStyle = { family: "Malgun Gothic", size: 12, bold: false, italic: false, color: "#000000", align: "left", line_height: 1.25, underline: false };
 
@@ -79,12 +88,13 @@ const defaultSettings: Settings = {
   dept: "",
   position: "",
   recent: [],
-  claude: { method: "web", model: "claude-sonnet-5-5", targetLang: "한국어", summaryStyle: "bullets", translateStyle: "academic", withPdf: false },
+  ai: { provider: "claude", targetLang: "한국어", summaryStyle: "bullets", translateStyle: "academic", withPdf: false },
   templates: {},
   stamps: [],
   signatures: [],
   measure: { from_value: 1, from_unit: "mm", to_value: 1, to_unit: "mm", precision: 2, label: "", value: "" },
   ui: { leftWidth: 240, rightWidth: 320, bg: "#ECE8F4", zoom: 100, mode: "continuous", thumbSize: 150 },
+  theme: "lavender",
 };
 
 export const toolDefaults: Partial<Record<Tool, Partial<ToolOpts>>> = {
@@ -140,7 +150,7 @@ export interface State {
   backstage: boolean;
   tool: Tool;
   opts: Record<string, ToolOpts>;
-  left: "thumbs" | "bookmarks" | "comments" | "attachments" | "search" | null;
+  left: "thumbs" | "bookmarks" | "comments" | "attachments" | "search" | "compare" | null;
   right: "props" | "ai" | null;
   showAnnots: boolean;
   grid: boolean;
@@ -158,9 +168,13 @@ export interface State {
   dialog: DialogReq | null;
   confirmReq: ConfirmReq | null;
   aiPrefill: { mode: "summarize" | "translate"; text?: string; ts: number } | null;
-  /** the embedded claude.ai view is on screen (toasts move out of its way) */
-  claudeView: boolean;
+  /** the embedded AI chat view is on screen (toasts move out of its way) */
+  aiView: boolean;
   pendingImage: { path: string; w: number; h: number } | null;
+  /** highlight fillable form fields */
+  showFields: boolean;
+  /** result of the last PDF comparison (left panel) */
+  compare: { left: number; right: number; items: import("./api").DiffItem[]; stats: import("./api").CompareStats } | null;
 }
 
 let toastId = 1;
@@ -191,8 +205,10 @@ export const useApp = create<State>(() => ({
   dialog: null,
   confirmReq: null,
   aiPrefill: null,
-  claudeView: false,
+  aiView: false,
   pendingImage: null,
+  showFields: true,
+  compare: null,
 }));
 
 const set = useApp.setState;
@@ -310,7 +326,7 @@ export async function loadSettings() {
     const merged: Settings = {
       ...defaultSettings,
       ...raw,
-      claude: { ...defaultSettings.claude, ...(raw.claude ?? {}) },
+      ai: { ...defaultSettings.ai, ...(raw.ai ?? {}) },
       measure: { ...defaultSettings.measure, ...(raw.measure ?? {}) },
       ui: { ...defaultSettings.ui, ...(raw.ui ?? {}) },
       templates: raw.templates ?? {},
@@ -382,7 +398,7 @@ export function uid(): string {
 
 export async function copyText(text: string) {
   try {
-    await navigator.clipboard.writeText(text);
+    await api.clipboardSetText(text);
   } catch {
     const ta = document.createElement("textarea");
     ta.value = text;

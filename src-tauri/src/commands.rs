@@ -880,6 +880,256 @@ pub async fn extract_attachment_temp(id: u32, source: String, name: String) -> R
     }).await
 }
 
+// ---------------------------------------------------------------- security, batch, compare
+
+/// Password protection applied when the document is saved (None removes it).
+#[tauri::command]
+pub async fn set_security(id: u32, security: Option<pdfcore::security::Security>) -> R<DocInfo> {
+    engine().run(move |c| {
+        let d = c.doc(id)?;
+        d.security = security;
+        d.dirty = true;
+        Ok(d.info())
+    }).await
+}
+
+#[tauri::command]
+pub async fn get_security(id: u32) -> R<Option<pdfcore::security::Security>> {
+    engine().run(move |c| Ok(c.doc(id)?.security.clone())).await
+}
+
+#[tauri::command]
+pub async fn batch_run(files: Vec<String>, job: pdfcore::batch::BatchJob, on_progress: tauri::ipc::Channel<serde_json::Value>) -> R<Vec<pdfcore::batch::BatchResult>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        pdfcore::batch::run(&files, &job, |done, total, cur| {
+            let _ = on_progress.send(serde_json::json!({ "done": done, "total": total, "file": cur }));
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[derive(serde::Serialize)]
+pub struct CompareOut {
+    left: DocInfo,
+    right: DocInfo,
+    items: Vec<pdfcore::compare::DiffItem>,
+    stats: pdfcore::compare::CompareStats,
+}
+
+/// Compare document `id` with another open document or a file. Both are opened as marked copies.
+#[tauri::command]
+pub async fn compare_docs(id: u32, other_id: Option<u32>, other_path: Option<String>) -> R<CompareOut> {
+    engine().run(move |c| {
+        let pdfium = c.pdfium;
+        let (a_lo, a_name) = {
+            let d = c.doc(id)?;
+            (d.lo.clone(), d.name.clone())
+        };
+        let (b_lo, b_name) = match (other_id, other_path) {
+            (Some(o), _) => {
+                let d = c.doc(o)?;
+                (d.lo.clone(), d.name.clone())
+            }
+            (None, Some(p)) => {
+                let path = Path::new(&p);
+                (pages::load_external(path, None)?, path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default())
+            }
+            _ => anyhow::bail!("비교할 문서를 고르세요"),
+        };
+        let ida = c.alloc_id();
+        let mut da = Doc::from_lopdf(pdfium, ida, a_lo, format!("비교(원본) {a_name}"), None)?;
+        let idb = c.alloc_id();
+        let mut db = Doc::from_lopdf(pdfium, idb, b_lo, format!("비교(수정본) {b_name}"), None)?;
+        let (mut items, stats) = pdfcore::compare::compare(&mut da, &mut db, 1500)?;
+        items.truncate(3000);
+        let (left, right) = (da.info(), db.info());
+        c.insert(da);
+        c.insert(db);
+        Ok(CompareOut { left, right, items, stats })
+    }).await
+}
+
+// ---------------------------------------------------------------- OCR
+
+#[derive(serde::Deserialize)]
+pub struct OcrReq {
+    pages: Vec<usize>,
+    lang: String,
+    skip_text: bool,
+}
+
+#[derive(serde::Serialize)]
+pub struct OcrSummary {
+    info: DocInfo,
+    done: usize,
+    skipped: usize,
+    words: usize,
+}
+
+/// Recognise text on the pages (Windows OCR) and add an invisible text layer.
+#[tauri::command]
+pub async fn ocr_pages(id: u32, req: OcrReq, on_progress: tauri::ipc::Channel<[usize; 2]>) -> R<OcrSummary> {
+    let max_dim = tauri::async_runtime::spawn_blocking(pdfcore::ocr::max_dimension).await.map_err(|e| e.to_string())? as f32;
+    let total = req.pages.len();
+    let mut found: Vec<(usize, Vec<pdfcore::ocr::OcrWord>)> = Vec::new();
+    let mut skipped = 0;
+    for (k, &p) in req.pages.iter().enumerate() {
+        let _ = on_progress.send([k, total]);
+        let skip = req.skip_text;
+        let img = engine()
+            .run(move |c| {
+                let d = c.doc(id)?;
+                d.check_page(p)?;
+                if skip {
+                    let t = text::page_text(d, p)?;
+                    if t.chars.iter().filter(|ch| !ch.trim().is_empty()).count() > 30 {
+                        return Ok(None);
+                    }
+                }
+                let (w, h) = d.geom(p).display_size();
+                let scale = (300.0 / 72.0f32).min(max_dim / w.max(h));
+                Ok(Some((render::render_rgba(d, p, scale, false)?, scale)))
+            })
+            .await?;
+        let Some((img, scale)) = img else {
+            skipped += 1;
+            continue;
+        };
+        let lang = req.lang.clone();
+        let words = tauri::async_runtime::spawn_blocking(move || pdfcore::ocr::recognize(&img.data, img.width, img.height, &lang))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{e:#}"))?;
+        let words: Vec<pdfcore::ocr::OcrWord> = words.into_iter().map(|w| pdfcore::ocr::OcrWord { text: w.text, rect: [w.rect[0] / scale, w.rect[1] / scale, w.rect[2] / scale, w.rect[3] / scale] }).collect();
+        if !words.is_empty() {
+            found.push((p, words));
+        }
+    }
+    let _ = on_progress.send([total, total]);
+    let pages_done = found.len();
+    let words_n: usize = found.iter().map(|(_, w)| w.len()).sum();
+    let info = engine()
+        .run(move |c| {
+            let d = c.doc(id)?;
+            if !found.is_empty() {
+                let ctx: Vec<_> = found.iter().map(|(p, _)| (d.pages[*p].clone(), d.geom(*p), d.geom_noview(*p))).collect();
+                let changed: Vec<usize> = found.iter().map(|(p, _)| *p).collect();
+                d.edit("OCR 텍스트 인식", Changed::Pages(changed), |lo, _| {
+                    for ((_, words), (pi, gv, gn)) in found.iter().zip(ctx.iter()) {
+                        pdfcore::ocr::add_text_layer(lo, pi, gv, gn, words)?;
+                    }
+                    Ok(())
+                })?;
+            }
+            Ok(d.info())
+        })
+        .await?;
+    Ok(OcrSummary { info, done: pages_done, skipped, words: words_n })
+}
+
+// ---------------------------------------------------------------- editing the original text
+
+#[tauri::command]
+pub async fn text_lines(id: u32, page: usize) -> R<Vec<pdfcore::textedit::TextLine>> {
+    engine().run(move |c| {
+        let d = c.doc(id)?;
+        d.check_page(page)?;
+        pdfcore::textedit::page_lines(d, page)
+    }).await
+}
+
+#[tauri::command]
+pub async fn replace_text(id: u32, page: usize, rect: [f32; 4], text: String, style: pdfcore::fonts::TextStyle) -> R<DocInfo> {
+    engine().run(move |c| {
+        let d = c.doc(id)?;
+        let (pi, gv, gn) = page_ctx(d, page)?;
+        let pdfium = d.pdfium();
+        d.edit("텍스트 수정", Changed::Pages(vec![page]), |lo, _| pdfcore::textedit::replace_line(lo, pdfium, page, &pi, &gv, &gn, rect, &text, &style))?;
+        Ok(d.info())
+    }).await
+}
+
+// ---------------------------------------------------------------- copy & paste
+
+static RAW_CLIP: std::sync::Mutex<Option<pdfcore::clip::RawAnnot>> = std::sync::Mutex::new(None);
+
+/// Keep a copy of an annotation the editor did not create (pasted later with clip_paste_annot).
+#[tauri::command]
+pub async fn clip_copy_annot(id: u32, page: usize, annot_id: String) -> R<()> {
+    let raw = engine()
+        .run(move |c| {
+            let d = c.doc(id)?;
+            d.check_page(page)?;
+            pdfcore::clip::copy_annot(&d.lo, annots::parse_id(&annot_id)?)
+        })
+        .await?;
+    *RAW_CLIP.lock().unwrap() = Some(raw);
+    Ok(())
+}
+
+/// Paste the copied annotation, moved by (dx, dy) display points.
+#[tauri::command]
+pub async fn clip_paste_annot(id: u32, page: usize, dx: f32, dy: f32) -> R<Created> {
+    let raw = RAW_CLIP.lock().unwrap().take().ok_or("붙여 넣을 주석이 없음")?;
+    let (res, raw) = engine()
+        .call_with(raw, move |c, raw| {
+            let r = (|| {
+                let d = c.doc(id)?;
+                let (pi, gv, _) = page_ctx(d, page)?;
+                let (ux, uy) = gv.vec_to_user(dx, dy);
+                let aid = d.edit("붙여넣기", Changed::Pages(vec![page]), |lo, _| pdfcore::clip::paste_annot(lo, pi.id, raw, ux, uy))?;
+                Ok(Created { info: d.info(), id: annots::id_str(aid) })
+            })();
+            r
+        })
+        .await;
+    *RAW_CLIP.lock().unwrap() = Some(raw);
+    res
+}
+
+/// Save the picture of an image object to a temp file (to paste it as a new image object).
+#[tauri::command]
+pub async fn object_image_temp(id: u32, page: usize, obj_id: String) -> R<String> {
+    engine()
+        .run(move |c| {
+            let d = c.doc(id)?;
+            d.check_page(page)?;
+            let (bytes, ext) = objects::image_file(&d.lo, d.pages[page].id, &obj_id)?;
+            let dir = std::env::temp_dir().join("PDF editor").join("clip");
+            std::fs::create_dir_all(&dir)?;
+            let p = dir.join(format!("{}.{ext}", util::random_tag()));
+            std::fs::write(&p, bytes)?;
+            Ok(p.to_string_lossy().into_owned())
+        })
+        .await
+}
+
+#[derive(serde::Serialize)]
+pub struct ClipImage {
+    path: String,
+    width: u32,
+    height: u32,
+}
+
+/// An image on the system clipboard (screenshot, copied picture) saved as PNG, if there is one.
+#[tauri::command]
+pub async fn clipboard_image_temp() -> R<Option<ClipImage>> {
+    tauri::async_runtime::spawn_blocking(|| -> R<Option<ClipImage>> {
+        let Ok(mut cb) = arboard::Clipboard::new() else { return Ok(None) };
+        let Ok(img) = cb.get_image() else { return Ok(None) };
+        let (w, h) = (img.width as u32, img.height as u32);
+        let Some(buf) = pdfcore::image::RgbaImage::from_raw(w, h, img.bytes.into_owned()) else { return Ok(None) };
+        let dir = std::env::temp_dir().join("PDF editor").join("clip");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let p = dir.join(format!("{}.png", util::random_tag()));
+        buf.save(&p).map_err(|e| e.to_string())?;
+        Ok(Some(ClipImage { path: p.to_string_lossy().into_owned(), width: w, height: h }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Print through the Windows print dialog; PDFium draws each page directly into the printer DC.
 /// Returns the printer name, or an empty string when the dialog was cancelled.
 #[tauri::command]
@@ -952,4 +1202,196 @@ pub fn render_for_protocol(path: &str) -> Result<Vec<u8>, String> {
     let scale: f32 = parts[2].parse::<f32>().map_err(|_| "bad scale")? / 1000.0;
     let annots = parts[4].starts_with('1');
     engine().call(move |c| render::render_png(c.doc(id)?, page, scale, annots))
+}
+
+// ---------------------------------------------------------------- conversion
+
+#[tauri::command]
+pub async fn office_status() -> R<crate::office::OfficeStatus> {
+    tauri::async_runtime::spawn_blocking(crate::office::status).await.map_err(|e| e.to_string())
+}
+
+/// Office / 한글 file → PDF next to it; returns the PDF path.
+#[tauri::command]
+pub async fn convert_to_pdf(path: String) -> R<String> {
+    let p = PathBuf::from(&path);
+    let out = tauri::async_runtime::spawn_blocking(move || crate::office::to_pdf(&p)).await.map_err(|e| e.to_string())??;
+    Ok(out.to_string_lossy().into_owned())
+}
+
+#[derive(Deserialize)]
+pub struct ExportReq {
+    /// docx | xlsx | pptx | hwpx
+    pub format: String,
+    pub path: String,
+    pub opts: pdfcore::convert::ConvertOpts,
+    /// auto | word | builtin (Word documents only)
+    #[serde(default)]
+    pub engine: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct ExportOut {
+    pub path: String,
+    /// word | builtin
+    pub engine: String,
+    pub note: Option<String>,
+}
+
+#[tauri::command]
+pub async fn export_office(id: u32, req: ExportReq, on_progress: tauri::ipc::Channel<[usize; 2]>) -> R<ExportOut> {
+    let pref = req.engine.clone().unwrap_or_else(|| "auto".into());
+    let mut note = None;
+    if req.format == "docx" && pref != "builtin" && cfg!(windows) {
+        let word = tauri::async_runtime::spawn_blocking(|| crate::office::status().word).await.map_err(|e| e.to_string())?;
+        if word {
+            let _ = on_progress.send([0, 3]);
+            let pages = req.opts.pages.clone();
+            let dir = std::env::temp_dir().join("PDF editor");
+            let _ = std::fs::create_dir_all(&dir);
+            let tmp = dir.join(format!("conv-{}.pdf", util::random_tag()));
+            let tmp2 = tmp.clone();
+            engine()
+                .run(move |c| {
+                    let d = c.doc(id)?;
+                    let all = pages.len() == d.page_count() && pages.iter().enumerate().all(|(i, &p)| i == p);
+                    let bytes = if all {
+                        d.current_bytes().to_vec()
+                    } else {
+                        let mut lo = pages::extract(&d.lo, &pages)?;
+                        pdfcore::doc::serialize(&mut lo)?
+                    };
+                    std::fs::write(&tmp2, bytes)?;
+                    Ok(())
+                })
+                .await?;
+            let _ = on_progress.send([1, 3]);
+            let (t3, o3) = (tmp.clone(), PathBuf::from(&req.path));
+            let res = tauri::async_runtime::spawn_blocking(move || crate::office::word_pdf_to_docx(&t3, &o3)).await.map_err(|e| e.to_string())?;
+            let _ = std::fs::remove_file(&tmp);
+            let _ = on_progress.send([3, 3]);
+            match res {
+                Ok(()) => return Ok(ExportOut { path: req.path, engine: "word".into(), note: None }),
+                Err(e) if pref == "word" => return Err(e),
+                Err(e) => note = Some(format!("Word 변환이 실패해 내장 변환기로 만들었습니다 ({e})")),
+            }
+        } else if pref == "word" {
+            return Err("Microsoft Word가 설치되어 있지 않음".into());
+        }
+    }
+    let (fmt, opts, path) = (req.format.clone(), req.opts.clone(), req.path.clone());
+    engine()
+        .run(move |c| {
+            let d = c.doc(id)?;
+            let mut prog = |a: usize, b: usize| {
+                let _ = on_progress.send([a, b]);
+            };
+            let bytes = match fmt.as_str() {
+                "docx" => pdfcore::convert::to_docx(d, &opts, &mut prog)?,
+                "xlsx" => pdfcore::convert::to_xlsx(d, &opts, &mut prog)?,
+                "pptx" => pdfcore::convert::to_pptx(d, &opts, &mut prog)?,
+                "hwpx" => pdfcore::convert::to_hwpx(d, &opts, &mut prog)?,
+                other => bail!("지원하지 않는 형식: {other}"),
+            };
+            pdfcore::doc::write_atomic(Path::new(&path), &bytes)?;
+            Ok(())
+        })
+        .await?;
+    Ok(ExportOut { path: req.path, engine: "builtin".into(), note })
+}
+
+/// PDF files in a folder (optionally with subfolders), sorted by path.
+#[tauri::command]
+pub async fn list_pdfs(dir: String, recursive: bool) -> R<Vec<String>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        fn walk(d: &Path, rec: bool, depth: usize, out: &mut Vec<String>) {
+            let Ok(rd) = std::fs::read_dir(d) else { return };
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    if rec && depth < 8 {
+                        walk(&p, rec, depth + 1, out);
+                    }
+                } else if p.extension().map(|x| x.to_string_lossy().eq_ignore_ascii_case("pdf")).unwrap_or(false) {
+                    out.push(p.to_string_lossy().into_owned());
+                }
+                if out.len() >= 5000 {
+                    return;
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(Path::new(&dir), recursive, 0, &mut out);
+        out.sort();
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------- forms
+
+#[tauri::command]
+pub async fn page_fields(id: u32, page: usize) -> R<Vec<pdfcore::forms::FieldInfo>> {
+    engine()
+        .run(move |c| {
+            let d = c.doc(id)?;
+            d.check_page(page)?;
+            Ok(pdfcore::forms::page_fields(&d.lo, d.pages[page].id, &d.geom(page)))
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn set_field_value(id: u32, page: usize, widget_id: String, value: pdfcore::forms::FieldValue) -> R<DocInfo> {
+    engine()
+        .run(move |c| {
+            let d = c.doc(id)?;
+            d.check_page(page)?;
+            let gn = d.geom_noview(page);
+            d.edit("양식 입력", Changed::Pages(vec![page]), |lo, _| pdfcore::forms::set_value(lo, &widget_id, &value, &gn))?;
+            Ok(d.info())
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn add_field(id: u32, page: usize, field: pdfcore::forms::NewField) -> R<Created> {
+    engine()
+        .run(move |c| {
+            let d = c.doc(id)?;
+            d.check_page(page)?;
+            let pi = d.pages[page].clone();
+            let gv = d.geom(page);
+            let label = if field.kind == "checkbox" { "체크박스 추가" } else { "텍스트 필드 추가" };
+            let wid = d.edit(label, Changed::Pages(vec![page]), |lo, _| pdfcore::forms::add_field(lo, &pi, &gv, &field))?;
+            Ok(Created { info: d.info(), id: wid })
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn move_field(id: u32, page: usize, widget_id: String, rect: [f32; 4]) -> R<DocInfo> {
+    engine()
+        .run(move |c| {
+            let d = c.doc(id)?;
+            d.check_page(page)?;
+            let gv = d.geom(page);
+            d.edit("양식 필드 이동", Changed::Pages(vec![page]), |lo, _| pdfcore::forms::move_field(lo, &widget_id, rect, &gv))?;
+            Ok(d.info())
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn delete_field(id: u32, page: usize, widget_id: String) -> R<DocInfo> {
+    engine()
+        .run(move |c| {
+            let d = c.doc(id)?;
+            d.check_page(page)?;
+            let pid = d.pages[page].id;
+            d.edit("양식 필드 삭제", Changed::Pages(vec![page]), |lo, _| pdfcore::forms::delete_field(lo, pid, &widget_id))?;
+            Ok(d.info())
+        })
+        .await
 }

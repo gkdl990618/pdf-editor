@@ -400,7 +400,7 @@ export function MergeDialog() {
         {cur?.info.path && <Button onClick={() => setItems([...items, { path: cur.info.path!, ranges: "" }])}>현재 문서 추가</Button>}
         <span className="muted">PDF와 이미지를 함께 병합할 수 있습니다.</span>
       </div>
-      <div style={{ border: "1px solid #E4DCF4", borderRadius: 6, minHeight: 160, maxHeight: 300, overflow: "auto", marginBottom: 10 }}>
+      <div style={{ border: "1px solid var(--t-E4DCF4)", borderRadius: 6, minHeight: 160, maxHeight: 300, overflow: "auto", marginBottom: 10 }}>
         {items.length === 0 && <div className="muted" style={{ padding: 14 }}>[파일 추가]를 눌러 병합할 파일을 고르세요.</div>}
         {items.map((it, i) => (
           <div key={i} className="list-item" style={{ cursor: "default" }}>
@@ -422,7 +422,7 @@ export function MergeDialog() {
   );
 }
 
-const PRESETS: Record<string, CompressOpts> = {
+export const PRESETS: Record<string, CompressOpts> = {
   low: { images: false, max_dim: 4000, quality: 90, remove_metadata: false, object_streams: true },
   medium: { images: true, max_dim: 2000, quality: 75, remove_metadata: false, object_streams: true },
   high: { images: true, max_dim: 1400, quality: 60, remove_metadata: true, object_streams: true },
@@ -534,7 +534,7 @@ export function ExportTextDialog() {
       if (ok !== undefined) toast("텍스트 파일로 저장했습니다", "success", { label: "열기", run: () => openExternalFile(p) });
     }}>
       <Field label="페이지 범위"><PageRangeField value={range} onChange={setRange} count={d.info.pages.length} current={d.page} selected={d.selPages} /></Field>
-      <div className="muted">스캔 문서는 텍스트가 없을 수 있습니다 (OCR은 2단계에서 제공).</div>
+      <div className="muted">스캔 문서는 먼저 [도구 → OCR]로 글자를 인식하세요.</div>
     </Dlg>
   );
 }
@@ -664,7 +664,7 @@ export function AutoBookmarkDialog() {
       {items == null ? <Spinner label="문서에서 제목을 찾는 중" size="tiny" /> : items.length === 0 ? <div>제목으로 보이는 텍스트를 찾지 못했습니다.</div> : (
         <>
           <div style={{ marginBottom: 8 }}>글자 크기를 분석해 제목 {count(items)}개를 찾았습니다.</div>
-          <div style={{ border: "1px solid #E4DCF4", borderRadius: 6, padding: 8, maxHeight: 280, overflow: "auto", marginBottom: 10 }}>{render(items, 0)}</div>
+          <div style={{ border: "1px solid var(--t-E4DCF4)", borderRadius: 6, padding: 8, maxHeight: 280, overflow: "auto", marginBottom: 10 }}>{render(items, 0)}</div>
           <RadioGroup layout="horizontal" value={mode} onChange={(_, v) => setMode(v.value)}><Radio value="replace" label="기존 북마크 대체" /><Radio value="append" label="기존 북마크 뒤에 추가" /></RadioGroup>
         </>
       )}

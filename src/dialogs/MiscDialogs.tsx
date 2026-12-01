@@ -2,28 +2,39 @@ import React, { useEffect, useRef, useState } from "react";
 import { Field, Input, Dropdown, Option, RadioGroup, Radio, Button, Checkbox, Switch, Tab, TabList, Dialog, DialogSurface, DialogBody, DialogTitle, DialogContent, DialogActions, MessageBar, MessageBarBody, Link } from "@fluentui/react-components";
 import * as I from "@fluentui/react-icons";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, errMsg, type Rect, type Pt, type StampModel } from "../api";
+import { api, errMsg, type Rect, type Pt, type StampModel, type AnnotModel, type TextStyle } from "../api";
 import { useApp, toast, saveSettings, closeDialog, getOpts, defaultStyle, uid, type CustomStamp, type Signature } from "../store";
-import { createAnnot, pickFiles, IMAGE_FILTER } from "../actions";
+import { createAnnot, pickFiles, IMAGE_FILTER, edit } from "../actions";
 import { ColorPicker, FontPicker, SizeInput, mm, pt } from "../components/common";
 import { StampPreview } from "../components/StampPreview";
-import { MODELS } from "../components/Ribbon";
 import { Dlg } from "./Dlg";
 
-export function LinkDialog({ page, rect }: { page: number; rect: Rect }) {
+export function LinkDialog({ page, rect, annotId, model }: { page: number; rect: Rect; annotId?: string; model?: AnnotModel }) {
   const d = useApp((s) => s.docs[s.active!]);
-  const [type, setType] = useState("uri");
-  const [uri, setUri] = useState("https://");
-  const [target, setTarget] = useState("1");
-  const [border, setBorder] = useState(false);
-  const [color, setColor] = useState(getOpts("add-link").color);
-  const [width, setWidth] = useState(1);
-  const [dash, setDash] = useState(false);
+  const editing = !!annotId && !!model;
+  const [type, setType] = useState(model?.dest_page != null ? "page" : "uri");
+  const [uri, setUri] = useState(model?.uri ?? "https://");
+  const [target, setTarget] = useState(String((model?.dest_page ?? 0) + 1));
+  const [label, setLabel] = useState(model?.text ?? "");
+  const [style, setStyle] = useState<TextStyle>(model?.style ?? { ...defaultStyle, family: getOpts("textbox").style.family, size: 12, color: "#000000" });
+  const [border, setBorder] = useState(model?.border ?? false);
+  const [color, setColor] = useState(model?.color ?? getOpts("add-link").color);
+  const [width, setWidth] = useState(model?.width || 1);
+  const [dash, setDash] = useState(model?.dash ?? false);
   return (
-    <Dlg title="링크 추가" okLabel="추가" onOk={async () => {
+    <Dlg title={editing ? "링크 편집" : "링크 추가"} okLabel={editing ? "적용" : "추가"} width={520} onOk={async () => {
       if (type === "uri" && !/^(https?:\/\/|mailto:).+/.test(uri.trim())) { toast("http:// 또는 https://로 시작하는 주소를 입력하세요", "error"); return false; }
       const tp = Math.max(1, Math.min(d.info.pages.length, parseInt(target) || 1)) - 1;
-      const id = await createAnnot(page, { kind: "link", rect, uri: type === "uri" ? uri.trim() : null, dest_page: type === "page" ? tp : null, border, color, width, dash, contents: type === "uri" ? uri.trim() : `${tp + 1}쪽으로 이동` });
+      const patch = {
+        uri: type === "uri" ? uri.trim() : null, dest_page: type === "page" ? tp : null, border, color, width, dash,
+        text: label, style: label.trim() ? style : null,
+        contents: type === "uri" ? uri.trim() : `${tp + 1}쪽으로 이동`,
+      };
+      if (editing) {
+        const r = await edit("링크 편집", () => api.updateAnnot(d.info.id, page, annotId!, { model: { ...model!, ...patch } }));
+        return !!r;
+      }
+      const id = await createAnnot(page, { kind: "link", rect, ...patch });
       return !!id;
     }}>
       <Field label="동작">
@@ -34,72 +45,32 @@ export function LinkDialog({ page, rect }: { page: number; rect: Rect }) {
       ) : (
         <Field label={`이동할 페이지 (1-${d.info.pages.length})`}><Input type="number" value={target} onChange={(_, v) => setTarget(v.value)} style={{ width: 100 }} /></Field>
       )}
-      <Field label="외관">
+      <Field label="표시할 글자 (비워 두면 영역만 링크)">
+        <Input value={label} placeholder="예: 홈페이지 바로가기" onChange={(_, v) => setLabel(v.value)} />
+      </Field>
+      {label.trim() !== "" && (
+        <Field label="글자 모양">
+          <div className="row wrap" style={{ gap: 6 }}>
+            <FontPicker value={style.family} onChange={(f) => setStyle({ ...style, family: f })} width={170} />
+            <SizeInput value={style.size} min={4} max={72} onChange={(v) => setStyle({ ...style, size: v })} />
+            <ColorPicker label="글자색" value={style.color} onChange={(c) => setStyle({ ...style, color: c ?? "#000000" })} />
+            <Checkbox label="굵게" checked={style.bold} onChange={(_, v) => setStyle({ ...style, bold: !!v.checked })} />
+            <Checkbox label="밑줄" checked={style.underline} onChange={(_, v) => setStyle({ ...style, underline: !!v.checked })} />
+          </div>
+        </Field>
+      )}
+      <Field label="테두리">
         <div className="row">
           <Switch label="테두리 표시" checked={border} onChange={(_, v) => setBorder(!!v.checked)} />
           {border && (
             <>
-              <ColorPicker value={color} onChange={(c) => setColor(c ?? "#1E88E5")} />
+              <ColorPicker label="테두리색" value={color} onChange={(c) => setColor(c ?? "#1E88E5")} />
               <SizeInput value={width} min={0.5} max={6} step={0.5} onChange={setWidth} />
               <Checkbox label="점선" checked={dash} onChange={(_, v) => setDash(!!v.checked)} />
             </>
           )}
         </div>
       </Field>
-    </Dlg>
-  );
-}
-
-export function ApiKeyDialog() {
-  const [key, setKey] = useState("");
-  const [has, setHas] = useState<boolean | null>(null);
-  const [testing, setTesting] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const model = useApp((s) => s.settings.claude.model);
-  useEffect(() => {
-    api.hasApiKey().then(setHas);
-  }, []);
-  const test = async () => {
-    setTesting(true);
-    setMsg(null);
-    try {
-      const r = await api.claudeTest(model);
-      setMsg({ ok: true, text: `${r} (${MODELS.find((m) => m.id === model)?.label ?? model})` });
-    } catch (e) {
-      setMsg({ ok: false, text: errMsg(e) });
-    } finally {
-      setTesting(false);
-    }
-  };
-  return (
-    <Dlg title="Claude API 키 설정" width={540} okLabel="저장" okDisabled={!key.trim()} onOk={async () => {
-      try {
-        await api.setApiKey(key.trim());
-        setHas(true);
-        setKey("");
-        toast("API 키를 저장했습니다", "success");
-        await test();
-        return false;
-      } catch (e) {
-        toast(errMsg(e), "error");
-        return false;
-      }
-    }}>
-      <div style={{ lineHeight: 1.7, marginBottom: 12 }}>
-        요약·번역 기능은 Anthropic의 Claude API를 사용합니다. Claude 구독과는 별개로 API 키가 필요하며, 사용한 만큼 요금이 부과됩니다.
-        <br />
-        <Link onClick={() => openUrl("https://console.anthropic.com/settings/keys")}>console.anthropic.com</Link>에서 결제 수단을 등록한 뒤 키를 발급받아 붙여 넣으세요.
-      </div>
-      <div style={{ marginBottom: 10 }}>
-        현재 상태: {has == null ? "확인 중" : has ? <b style={{ color: "#2E7D32" }}>키가 저장되어 있음</b> : <b style={{ color: "#B3261E" }}>키 없음</b>}
-      </div>
-      <Field label="API 키 (sk-ant-로 시작)"><Input type="password" value={key} onChange={(_, v) => setKey(v.value)} placeholder={has ? "새 키로 바꾸려면 입력" : "sk-ant-..."} /></Field>
-      <div className="muted" style={{ marginBottom: 10 }}>키는 Windows 자격 증명 관리자에 암호화되어 저장되며 파일이나 GitHub에 남지 않습니다.</div>
-      {msg && <MessageBar intent={msg.ok ? "success" : "error"} style={{ marginBottom: 8 }}><MessageBarBody>{msg.text}</MessageBarBody></MessageBar>}
-      <div className="row">
-        <Button icon={<I.PlugConnectedRegular />} disabled={!has || testing} onClick={test}>{testing ? "확인 중…" : "연결 테스트"}</Button>
-        <Button icon={<I.DeleteRegular />} disabled={!has} onClick={async () => { await api.deleteApiKey(); setHas(false); setMsg(null); toast("API 키를 삭제했습니다"); }}>키 삭제</Button>
-      </div>
     </Dlg>
   );
 }
@@ -196,7 +167,7 @@ export function StampCreateDialog({ mode }: { mode: "image" | "dynamic" }) {
         <Field label="범주"><Input value={category} onChange={(_, v) => setCategory(v.value)} /></Field>
         <Field label="너비 (mm)"><Input type="number" style={{ width: 80 }} value={String(wmm)} onChange={(_, v) => setWmm(Math.max(5, parseFloat(v.value) || 40))} /></Field>
       </div>
-      <div style={{ padding: 10, background: "#F7F4FD", borderRadius: 6, display: "flex", justifyContent: "center" }}>
+      <div style={{ padding: 10, background: "var(--t-F7F4FD)", borderRadius: 6, display: "flex", justifyContent: "center" }}>
         <StampPreview c={{ name, w, h, model }} width={220} />
       </div>
     </Dlg>
@@ -302,7 +273,7 @@ export function SignatureDialog() {
         <>
           <Field label="서명 텍스트"><Input value={text} onChange={(_, v) => setText(v.value)} /></Field>
           <Field label="글꼴"><FontPicker value={family} onChange={setFamily} width={260} /></Field>
-          <div style={{ height: 90, border: "1px dashed #CCBDEE", borderRadius: 8, display: "grid", placeItems: "center", fontFamily: `"${family}"`, fontSize: 40, color }}>{text}</div>
+          <div style={{ height: 90, border: "1px dashed var(--t-CCBDEE)", borderRadius: 8, display: "grid", placeItems: "center", fontFamily: `"${family}"`, fontSize: 40, color }}>{text}</div>
         </>
       )}
       {tab === "upload" && (

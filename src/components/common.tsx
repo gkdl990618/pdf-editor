@@ -13,7 +13,7 @@ export function ColorPicker({ value, onChange, allowNone, label }: { value: stri
     <Popover positioning="below-start" withArrow>
       <PopoverTrigger disableButtonEnhancement>
         <Tooltip content={label ?? "색상"} relationship="label">
-          <button className="colorbtn" style={{ width: 30, height: 24, borderRadius: 4, border: "1px solid #CFC4E6", background: value ?? "repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0/8px 8px", padding: 0 }} />
+          <button className="colorbtn" style={{ width: 30, height: 24, borderRadius: 4, border: "1px solid var(--t-CFC4E6)", background: value ?? "repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0/8px 8px", padding: 0 }} />
         </Tooltip>
       </PopoverTrigger>
       <PopoverSurface style={{ padding: 10 }}>
@@ -186,7 +186,7 @@ export function parseRanges(s: string, count: number): number[] {
 export function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div style={{ marginBottom: 14 }}>
-      <div style={{ fontWeight: 600, color: "#3C2866", marginBottom: 6, fontSize: 12.5 }}>{title}</div>
+      <div style={{ fontWeight: 600, color: "var(--t-3C2866)", marginBottom: 6, fontSize: 12.5 }}>{title}</div>
       {children}
     </div>
   );

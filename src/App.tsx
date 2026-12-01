@@ -5,7 +5,7 @@ import { Spinner, Button } from "@fluentui/react-components";
 import * as I from "@fluentui/react-icons";
 import { api } from "./api";
 import { useApp, loadSettings, openPath, toast, setTool, activeDoc, updateDoc, run, addDoc } from "./store";
-import { saveDoc, undo, redo, openFiles, closeDoc, quitApp, copySelection, deleteSelection, nudgeSelection, zoomStep, fit, pageStep, gotoPage, readingMode, toggleFullscreen, deleteSelectedPages } from "./actions";
+import { saveDoc, undo, redo, openFiles, closeDoc, quitApp, copyItem, pasteItem, selectAllText, deleteSelection, nudgeSelection, zoomStep, fit, pageStep, gotoPage, readingMode, toggleFullscreen, deleteSelectedPages, isOfficeFile, convertAndOpen } from "./actions";
 import { TitleBar, DocTabs, StatusBar } from "./components/Chrome";
 import Ribbon from "./components/Ribbon";
 import LeftPanel from "./components/LeftPanel";
@@ -16,13 +16,14 @@ import { StartScreen, Backstage, Organizer } from "./components/Screens";
 import * as PD from "./dialogs/PageDialogs";
 import * as DD from "./dialogs/DecoDialogs";
 import * as MD from "./dialogs/MiscDialogs";
+import * as TD from "./dialogs/ToolDialogs";
 
 function DialogHost() {
   const dlg = useApp((s) => s.dialog);
   const hasDoc = useApp((s) => s.active != null);
   if (!dlg) return null;
   const p = (dlg.props ?? {}) as Record<string, any>;
-  const needsDoc = !["merge", "compress", "apikey", "identity", "measure", "stamp-create", "stamp-manage", "signature", "signature-manage", "password"].includes(dlg.type);
+  const needsDoc = !["merge", "compress", "identity", "measure", "stamp-create", "stamp-manage", "signature", "signature-manage", "password"].includes(dlg.type);
   if (needsDoc && !hasDoc) return null;
   switch (dlg.type) {
     case "extract": return <PD.ExtractDialog />;
@@ -47,24 +48,29 @@ function DialogHost() {
     case "deco": return <DD.DecoDialog key={JSON.stringify(p).slice(0, 80)} kind={p.kind} editId={p.editId} initial={p.initial} />;
     case "deco-templates": return <DD.DecoTemplatesDialog kind={p.kind} />;
     case "deco-manage": return <DD.DecoManageDialog kind={p.kind} mode={p.mode} />;
-    case "link": return <MD.LinkDialog page={p.page} rect={p.rect} />;
-    case "apikey": return <MD.ApiKeyDialog />;
+    case "link": return <MD.LinkDialog page={p.page} rect={p.rect} annotId={p.annotId} model={p.model} />;
     case "identity": return <MD.IdentityDialog />;
     case "measure": return <MD.MeasureDialog />;
     case "stamp-create": return <MD.StampCreateDialog mode={p.mode} />;
     case "stamp-manage": return <MD.StampManageDialog />;
     case "signature": return <MD.SignatureDialog />;
     case "signature-manage": return <MD.SignatureManageDialog />;
+    case "convert": return <TD.ConvertDialog format={p.format} />;
+    case "office-to-pdf": return <TD.OfficeToPdfDialog />;
+    case "security": return <TD.SecurityDialog />;
+    case "batch": return <TD.BatchDialog />;
+    case "compare": return <TD.CompareDialog />;
+    case "ocr": return <TD.OcrDialog />;
     default: return null;
   }
 }
 
 function Toasts() {
   const toasts = useApp((s) => s.toasts);
-  const claudeView = useApp((s) => s.claudeView && s.right === "ai");
+  const aiView = useApp((s) => s.aiView && s.right === "ai");
   const rightWidth = useApp((s) => s.settings.ui.rightWidth);
   return (
-    <div className="toasts" style={claudeView ? { right: rightWidth + 18 } : undefined}>
+    <div className="toasts" style={aiView ? { right: rightWidth + 18 } : undefined}>
       {toasts.map((t) => (
         <div key={t.id} className={"toast " + t.kind}>
           {t.kind === "error" ? <I.ErrorCircleRegular /> : t.kind === "success" ? <I.CheckmarkCircleRegular /> : <I.InfoRegular />}
@@ -85,12 +91,14 @@ function Busy() {
 async function openDropped(paths: string[]) {
   const pdfs = paths.filter((p) => /\.pdf$/i.test(p));
   const imgs = paths.filter((p) => /\.(png|jpe?g|bmp|gif|tiff?|webp)$/i.test(p));
+  const office = paths.filter((p) => isOfficeFile(p));
   for (const p of pdfs) await openPath(p);
   if (imgs.length) {
     const info = await run("이미지를 PDF로 만드는 중", () => api.fromImages(imgs));
     if (info) addDoc(info);
   }
-  if (!pdfs.length && !imgs.length && paths.length) toast("PDF 또는 이미지 파일만 열 수 있습니다", "error");
+  for (const p of office) await convertAndOpen(p);
+  if (!pdfs.length && !imgs.length && !office.length && paths.length) toast("PDF, 이미지, Office·한글 파일만 열 수 있습니다", "error");
 }
 
 function useGlobalKeys() {
@@ -120,7 +128,10 @@ function useGlobalKeys() {
       if (typing) return;
       if (ctrl && k === "z" && !e.shiftKey) { e.preventDefault(); undo(); return; }
       if (ctrl && (k === "y" || (k === "z" && e.shiftKey))) { e.preventDefault(); redo(); return; }
-      if (ctrl && k === "c") { copySelection(); return; }
+      if (ctrl && k === "a") { e.preventDefault(); selectAllText(); return; }
+      if (ctrl && k === "c") { e.preventDefault(); copyItem(false); return; }
+      if (ctrl && k === "x") { e.preventDefault(); copyItem(true); return; }
+      if (ctrl && k === "v") { e.preventDefault(); pasteItem(); return; }
       if (ctrl && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomStep(1); return; }
       if (ctrl && e.key === "-") { e.preventDefault(); zoomStep(-1); return; }
       if (ctrl && e.key === "0") { e.preventDefault(); fit("page"); return; }
@@ -211,7 +222,7 @@ export default function App() {
           ) : (
             <>
               <Viewer key={d.info.id} docId={d.info.id} />
-              {second != null && <div style={{ width: tile === "vertical" ? 3 : undefined, height: tile === "horizontal" ? 3 : undefined, background: "#CCBDEE", flex: "none" }} />}
+              {second != null && <div style={{ width: tile === "vertical" ? 3 : undefined, height: tile === "horizontal" ? 3 : undefined, background: "var(--t-CCBDEE)", flex: "none" }} />}
               {second != null && (
                 <div style={{ flex: 1, display: "flex", minWidth: 0, minHeight: 0 }} onPointerDown={() => useApp.setState({ active: second })}>
                   <Viewer key={"t" + second} docId={second} />

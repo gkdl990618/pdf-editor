@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { api, pageUrl, type AnnotInfo, type ObjInfo, type Pt, type Rect, type TextStyle, type PageText } from "../api";
+import { api, pageUrl, type AnnotInfo, type ObjInfo, type Pt, type Rect, type TextStyle, type PageText, type TextLine, type FieldInfo } from "../api";
 import { useApp, updateDoc, getOpts, setTool, toast, openDialog, run, type Tool } from "../store";
 import { getAnnots, getLinks, getObjects, getText, usePageData, charAt, caretIndex, lineRects, overText, charRect } from "../pageData";
 import {
@@ -26,15 +26,21 @@ interface EditorState {
   style: TextStyle;
   multiline: boolean;
   placeholder?: string;
+  /** white background that hides the original text while editing it */
+  opaque?: boolean;
+  /** Enter commits (no line breaks) */
+  singleLine?: boolean;
   onCommit: (text: string, rect: Rect) => void;
 }
 
-const RECT_TOOLS: Tool[] = ["area", "square", "circle", "add-link", "crop", "zoom-area", "screenshot", "textbox", "add-text", "add-image", "stamp"];
+const RECT_TOOLS: Tool[] = ["area", "square", "circle", "add-link", "crop", "zoom-area", "screenshot", "textbox", "add-text", "add-image", "stamp", "form-text", "form-check"];
 const LINE_TOOLS: Tool[] = ["line", "arrow", "distance"];
 const POLY_TOOLS: Tool[] = ["polygon", "polyline", "perimeter", "area_measure"];
 const CLICK_TOOLS: Tool[] = ["typewriter", "note", "caret", "file", "callout"];
+const TEXT_TOOLS: Tool[] = ["add-text", "textbox", "typewriter", "callout", "edit-text"];
 const MARKUP_TOOLS: Tool[] = ["highlight", "underline", "strikeout", "squiggly"];
-const KEEP_TOOLS: Tool[] = ["highlight", "area", "underline", "strikeout", "squiggly", "ink", "eraser", "square", "circle", "line", "arrow", "polygon", "polyline", "distance", "perimeter", "area_measure", "screenshot"];
+const KEEP_TOOLS: Tool[] = ["highlight", "area", "underline", "strikeout", "squiggly", "ink", "eraser", "square", "circle", "line", "arrow", "polygon", "polyline", "distance", "perimeter", "area_measure", "screenshot", "form-text", "form-check"];
+const FORM_TOOLS: Tool[] = ["form-text", "form-check"];
 
 const norm = (a: Pt, b: Pt): Rect => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
 const bbox = (pts: Pt[]): Rect => pts.reduce<Rect>((r, p) => [Math.min(r[0], p[0]), Math.min(r[1], p[1]), Math.max(r[2], p[0]), Math.max(r[3], p[1])], [Infinity, Infinity, -Infinity, -Infinity]);
@@ -110,8 +116,26 @@ export default function PageView({ docId, page, left, top, scale }: { docId: num
   const redraw = () => force((x) => x + 1);
   const [poly, setPoly] = useState<{ points: Pt[]; cur: Pt | null } | null>(null);
   const [editor, setEditor] = useState<EditorState | null>(null);
-  const [hover, setHover] = useState<{ x: number; y: number; text: string } | null>(null);
+  const [hover, setHover] = useState<{ x: number; y: number; text: string; key: string } | null>(null);
+  const lastDown = useRef<{ id: string; t: number; x: number; y: number } | null>(null);
+  const [lines, setLines] = useState<TextLine[] | null>(null);
+  useEffect(() => {
+    if (tool !== "edit-text") return setLines(null);
+    let alive = true;
+    api.textLines(docId, page).then((l) => alive && setLines(l)).catch(() => alive && setLines([]));
+    return () => { alive = false; };
+  }, [tool, docId, page, rev]);
+  // a deleted / changed annotation never fires mouseleave: drop its tooltip with the old data
+  useEffect(() => setHover(null), [annots, links, tool]);
   const [cursor, setCursor] = useState<string | undefined>(undefined);
+  const showFields = useApp((s) => s.showFields);
+  const [fields, setFields] = useState<FieldInfo[]>([]);
+  const [choice, setChoice] = useState<FieldInfo | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api.pageFields(docId, page).then((f) => alive && setFields(f)).catch(() => alive && setFields([]));
+    return () => { alive = false; };
+  }, [docId, page, rev]);
 
   // reset unfinished polygon when the tool changes
   useEffect(() => {
@@ -147,6 +171,14 @@ export default function PageView({ docId, page, left, top, scale }: { docId: num
         updateDoc(docId, { sel: null, textSel: null });
       }
       return;
+    }
+    if (TEXT_TOOLS.includes(tool)) {
+      const edit = textTargetAt(p);
+      if (edit) {
+        e.preventDefault();
+        edit();
+        return;
+      }
     }
     if (MARKUP_TOOLS.includes(tool)) {
       if (text && charAt(text, p[0], p[1]) >= 0) {
@@ -198,9 +230,12 @@ export default function PageView({ docId, page, left, top, scale }: { docId: num
       if (poly) setPoly({ ...poly, cur: p });
       if (tool === "select") {
         const over = overText(text ?? undefined, p[0], p[1]);
-        const overLink = links?.some((l) => p[0] >= l.rect[0] && p[0] <= l.rect[2] && p[1] >= l.rect[1] && p[1] <= l.rect[3]);
-        const c = overLink ? "pointer" : over ? "text" : undefined;
+        const l = linkAt(p);
+        const c = l ? "pointer" : over ? "text" : undefined;
         if (c !== cursor) setCursor(c);
+        const key = l ? `link-${l.rect.join(",")}` : "";
+        if (l && hover?.key !== key) setHover({ x: l.rect[0] * scale, y: l.rect[3] * scale + 6, text: l.uri ? l.uri : `${(l.page ?? 0) + 1}쪽으로 이동`, key });
+        else if (!l && hover?.key.startsWith("link-")) setHover(null);
       }
       if (tool === "eraser") {
         g.current = null;
@@ -382,6 +417,16 @@ export default function PageView({ docId, page, left, top, scale }: { docId: num
         if (!tiny) openDialog("link", { page, rect: r });
         doneTool();
         break;
+      case "form-text":
+      case "form-check": {
+        const check = t === "form-check";
+        let rr: Rect;
+        if (tiny) rr = check ? [r[0], r[1], r[0] + 14, r[1] + 14] : [r[0], r[1], r[0] + 160, r[1] + 22];
+        else if (check) { const sd = Math.max(8, Math.min(r[2] - r[0], r[3] - r[1])); rr = [r[0], r[1], r[0] + sd, r[1] + sd]; }
+        else rr = r;
+        await edit(null, async () => (await api.addField(docId, page, { kind: check ? "checkbox" : "text", rect: rr, name: "", multiline: !check && rr[3] - rr[1] > 40, font_size: 0 })).info);
+        break;
+      }
       case "crop":
         if (!tiny) openDialog("crop", { rect: r, page });
         doneTool();
@@ -544,8 +589,24 @@ export default function PageView({ docId, page, left, top, scale }: { docId: num
 
   // ---------------------------------------------------------------- selection interactions
   const startMove = (e: React.PointerEvent, kind: "annot" | "obj", id: string, rect: Rect) => {
-    if (tool !== "select" || e.button !== 0) return;
+    if ((tool !== "select" && tool !== "add-link") || e.button !== 0) return;
     e.stopPropagation();
+    const now = performance.now();
+    const ld = lastDown.current;
+    if (ld && ld.id === id && now - ld.t < 450 && Math.hypot(e.clientX - ld.x, e.clientY - ld.y) < 6) {
+      lastDown.current = null;
+      e.preventDefault();
+      g.current = null;
+      if (kind === "obj") {
+        const o = objs?.find((x) => x.id === id);
+        if (o) editObjText(o);
+      } else {
+        const a = annots?.find((x) => x.id === id);
+        if (a) editAnnotText(a);
+      }
+      return;
+    }
+    lastDown.current = { id, t: now, x: e.clientX, y: e.clientY };
     updateDoc(docId, { sel: { kind, page, id }, textSel: null, page });
     const p = toPt(e);
     g.current = { type: "move", kind, id, start: p, cur: p, rect };
@@ -566,6 +627,10 @@ export default function PageView({ docId, page, left, top, scale }: { docId: num
 
   const editAnnotText = (a: AnnotInfo) => {
     const m = a.model;
+    if (m.kind === "link") {
+      if (a.editable) openDialog("link", { page, rect: m.rect, annotId: a.id, model: m });
+      return;
+    }
     if (m.kind === "freetext") {
       setEditor({
         rect: m.rect, text: m.text, style: m.style ?? getOpts("textbox").style, multiline: true,
@@ -597,9 +662,78 @@ export default function PageView({ docId, page, left, top, scale }: { docId: num
     });
   };
 
+  const fillField = async (f: FieldInfo) => {
+    if (f.readonly || f.kind === "button" || f.kind === "signature") return;
+    if (f.kind === "checkbox" || f.kind === "radio") {
+      if (f.kind === "radio" && f.checked) return;
+      await edit(null, () => api.setFieldValue(docId, page, f.id, { text: "", checked: !f.checked }));
+      return;
+    }
+    if (f.kind === "combo" || f.kind === "list") {
+      setChoice(f);
+      return;
+    }
+    const hh = f.rect[3] - f.rect[1];
+    const size = f.font_size > 0 ? f.font_size : f.multiline ? 10 : Math.max(6, Math.min(12, (hh - 4) * 0.72));
+    setEditor({
+      rect: f.rect, text: f.value, style: { ...getOpts("add-text").style, size, color: "#000000", bold: false, italic: false, align: "left", line_height: 1.25, underline: false }, multiline: f.multiline, opaque: true, singleLine: !f.multiline,
+      onCommit: async (txt) => {
+        if (txt === f.value) return;
+        await edit(null, () => api.setFieldValue(docId, page, f.id, { text: txt, checked: false }));
+      },
+    });
+  };
+
+  const fieldMenu = (e: React.MouseEvent, f: FieldInfo) => {
+    e.preventDefault();
+    e.stopPropagation();
+    showMenu(e.clientX, e.clientY, [
+      ...(!f.readonly && (f.kind === "text" || f.kind === "combo" || f.kind === "list") ? [{ label: "값 입력", onClick: () => fillField(f) }] : []),
+      ...(f.kind === "text" && f.value ? [{ label: "값 지우기", onClick: () => edit(null, () => api.setFieldValue(docId, page, f.id, { text: "", checked: false })) }] : []),
+      { divider: true },
+      { label: `필드 삭제 (${f.name || "이름 없음"})`, onClick: () => edit("양식 필드 삭제", () => api.deleteField(docId, page, f.id)) },
+    ]);
+  };
+
+  const editLine = (l: TextLine) => {
+    setEditor({
+      rect: [l.rect[0] - 1, l.rect[1] - 1, Math.max(l.rect[2] + 1, l.rect[0] + 80), l.rect[3] + 1], text: l.text, style: l.style, multiline: false, opaque: true, singleLine: true,
+      onCommit: async (txt) => {
+        if (txt === l.text) return;
+        await edit("텍스트 수정", () => api.replaceText(docId, page, l.rect, txt, l.style));
+      },
+    });
+  };
+
+  const inR = (p: Pt, r: Rect) => p[0] >= Math.min(r[0], r[2]) && p[0] <= Math.max(r[0], r[2]) && p[1] >= Math.min(r[1], r[3]) && p[1] <= Math.max(r[1], r[3]);
+  /** link under the pointer (links of the page as PDFium reports them, ours included) */
+  const linkAt = (p: Pt) => links?.find((l) => inR(p, l.rect));
+  /** our editable link annotation under the pointer */
+  const linkAnnotAt = (p: Pt) => annots?.find((a) => a.model.kind === "link" && a.editable && inR(p, a.model.rect));
+  /** clicking existing text with a text tool edits it instead of creating a new box */
+  const textTargetAt = (p: Pt): (() => void) | null => {
+    const o = objs?.find((x) => x.model.kind === "text" && inR(p, x.model.rect));
+    if (o) return () => editObjText(o);
+    const a = showAnnots ? annots?.find((x) => x.model.kind === "freetext" && inR(p, x.model.rect)) : undefined;
+    if (a) return () => editAnnotText(a);
+    return null;
+  };
+
   const onContextMenu = async (e: React.MouseEvent) => {
     e.preventDefault();
     const st = useApp.getState().docs[docId];
+    const pt = toPt(e);
+    const la = tool === "select" && !(st?.sel && st.sel.page === page) ? linkAnnotAt(pt) : undefined;
+    if (la) {
+      const go = linkAt(pt);
+      showMenu(e.clientX, e.clientY, [
+        { label: "링크 열기", onClick: () => { if (go?.page != null) gotoPage(go.page, go.top ?? undefined); else if (go?.uri) openLink(go.uri); } },
+        { label: "링크 편집", onClick: () => editAnnotText(la) },
+        { divider: true },
+        { label: "링크 삭제", onClick: async () => { await edit("링크 삭제", () => api.deleteAnnots(docId, page, [la.id])); } },
+      ]);
+      return;
+    }
     if (st?.textSel && st.textSel.page === page && st.textSel.start !== st.textSel.end) {
       const s = await selectedText();
       showMenu(e.clientX, e.clientY, [
@@ -610,8 +744,8 @@ export default function PageView({ docId, page, left, top, scale }: { docId: num
         { label: "취소선", onClick: () => markupSelection("strikeout") },
         { label: "구불구불한 선", onClick: () => markupSelection("squiggly") },
         { divider: true },
-        { label: "Claude로 요약", onClick: () => askClaude("summarize", s?.text) },
-        { label: "Claude로 번역", onClick: () => askClaude("translate", s?.text) },
+        { label: "AI로 요약", onClick: () => askClaude("summarize", s?.text) },
+        { label: "AI로 번역", onClick: () => askClaude("translate", s?.text) },
       ]);
     } else if (st?.sel && st.sel.page === page) {
       const a = annots?.find((x) => x.id === st.sel!.id);
@@ -674,17 +808,63 @@ export default function PageView({ docId, page, left, top, scale }: { docId: num
           if (cur?.type === "resize" && cur.id === o.id) r = cur.cur;
           return (
             <React.Fragment key={o.id}>
-              <div className={"obj-hit" + (isSel ? " sel" : "")} style={R(r)} onPointerDown={(e) => startMove(e, "obj", o.id, o.model.rect)} onDoubleClick={(e) => { e.stopPropagation(); editObjText(o); }} title={o.model.kind === "text" ? "더블 클릭하여 텍스트 편집" : "이미지"} />
+              <div className={"obj-hit" + (isSel ? " sel" : "")} style={R(r)} onPointerDown={(e) => startMove(e, "obj", o.id, o.model.rect)} title={o.model.kind === "text" ? "더블 클릭하여 텍스트 편집" : "이미지"} />
               {isSel && <Handles r={r} s={s} onStart={(e, hd) => startResize(e, "obj", o.id, hd, o.model.rect, o.model.kind === "image")} />}
             </React.Fragment>
           );
         })}
 
+      {/* original text lines ("기존 텍스트 수정") */}
+      {tool === "edit-text" && !editor &&
+        lines?.map((l, i) => (
+          <div key={i} className="tline" style={R(l.rect)} title="클릭해서 이 줄 수정"
+            onPointerDown={(e) => { if (e.button !== 0) return; e.stopPropagation(); e.preventDefault(); if (textTargetAt(toPt(e))) return textTargetAt(toPt(e))!(); editLine(l); }} />
+        ))}
+
+      {/* form fields: fill in with the select tool, manage with the form tools */}
+      {(interactive || FORM_TOOLS.includes(tool)) && !editor &&
+        fields.map((f) => (
+          <div key={f.id}
+            className={"field-hit" + (showFields || FORM_TOOLS.includes(tool) ? " shown" : "") + (FORM_TOOLS.includes(tool) ? " manage" : "") + (f.readonly ? " ro" : "")}
+            style={R(f.rect)}
+            title={`${f.name}${f.readonly ? " (읽기 전용)" : ""}`}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.stopPropagation();
+              if (FORM_TOOLS.includes(tool)) return;
+              e.preventDefault();
+              fillField(f);
+            }}
+            onContextMenu={(e) => fieldMenu(e, f)}
+          />
+        ))}
+      {choice && (
+        <select
+          className="field-choice"
+          autoFocus
+          size={choice.kind === "list" ? Math.min(6, Math.max(2, choice.options.length)) : undefined}
+          style={{ ...R(choice.rect), height: choice.kind === "list" ? undefined : Math.max(22, (choice.rect[3] - choice.rect[1]) * s) }}
+          defaultValue={choice.value}
+          onPointerDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") setChoice(null); }}
+          onBlur={() => setChoice(null)}
+          onChange={async (e) => {
+            const v = e.target.value;
+            const f = choice;
+            setChoice(null);
+            if (v !== f.value) await edit(null, () => api.setFieldValue(docId, page, f.id, { text: v, checked: false }));
+          }}
+        >
+          {!choice.options.includes(choice.value) && <option value={choice.value}>{choice.value || "(선택)"}</option>}
+          {choice.options.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      )}
+
       {/* annotations */}
-      {interactive &&
+      {(interactive || tool === "add-link") &&
         showAnnots &&
         annots
-          ?.filter((a) => !(a.subtype === "Link" && !a.editable))
+          ?.filter((a) => (tool === "add-link" ? a.subtype === "Link" && a.editable : a.subtype !== "Link"))
           .map((a) => {
             const isSel = sel?.kind === "annot" && sel.id === a.id;
             let r = annotBox(a);
@@ -699,8 +879,7 @@ export default function PageView({ docId, page, left, top, scale }: { docId: num
                   className={"annot-hit" + (isSel ? " sel" : "")}
                   style={{ ...R(r), outlineStyle: moving ? "dashed" : undefined }}
                   onPointerDown={(e) => startMove(e, "annot", a.id, annotBox(a))}
-                  onDoubleClick={(e) => { e.stopPropagation(); editAnnotText(a); }}
-                  onMouseEnter={(e) => tip && setHover({ x: r[0] * s, y: r[3] * s + 6, text: tip })}
+                  onMouseEnter={() => tip && setHover({ x: r[0] * s, y: r[3] * s + 6, text: tip, key: a.id })}
                   onMouseLeave={() => setHover(null)}
                 />
                 {isSel && RESIZABLE.has(a.model.kind) && <Handles r={r} s={s} onStart={(e, hd) => startResize(e, "annot", a.id, hd, annotBox(a), a.model.kind === "stamp")} />}
@@ -749,7 +928,7 @@ export default function PageView({ docId, page, left, top, scale }: { docId: num
         {tool === "eraser" && eraserPos && <circle cx={eraserPos[0] * s} cy={eraserPos[1] * s} r={(getOpts("eraser").eraserSize / 2) * s} fill="rgba(255,255,255,0.4)" stroke="#E91E63" strokeWidth={1} />}
       </svg>
       {poly && (
-        <div className="annot-tip" style={{ left: 8, top: 8, background: "#F3EEFC", borderColor: "#CCBDEE" }}>
+        <div className="annot-tip" style={{ left: 8, top: 8, background: "var(--t-F3EEFC)", borderColor: "var(--t-CCBDEE)" }}>
           점을 클릭해 추가하고, 더블 클릭(또는 Enter)으로 완료 · Esc 취소
         </div>
       )}
@@ -824,7 +1003,10 @@ function InlineEditor({ e, scale, onClose }: { e: EditorState; scale: number; on
           done.current = true;
           onClose();
         }
-        if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) commit();
+        if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey || e.singleLine)) {
+          ev.preventDefault();
+          commit();
+        }
       }}
       style={{
         left: e.rect[0] * scale,
@@ -837,7 +1019,10 @@ function InlineEditor({ e, scale, onClose }: { e: EditorState; scale: number; on
         fontStyle: st.italic ? "italic" : "normal",
         color: st.color,
         textAlign: st.align,
-        lineHeight: st.line_height,
+        lineHeight: e.singleLine ? 1.15 : st.line_height,
+        background: e.opaque ? "#FFFFFF" : undefined,
+        whiteSpace: e.singleLine ? "nowrap" : undefined,
+        overflow: e.singleLine ? "hidden" : undefined,
       }}
     />
   );

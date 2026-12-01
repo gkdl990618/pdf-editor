@@ -7,7 +7,7 @@ import { edit, pickFiles, IMAGE_FILTER } from "../actions";
 import { PageRangeField, PositionGrid, StyleEditor, OpacitySlider, ColorPicker, mm, pt, Section } from "../components/common";
 import { Dlg } from "./Dlg";
 
-const KIND_LABEL: Record<string, string> = { watermark: "워터마크", background: "배경화면", header: "머리글 & 바닥글", pagenum: "페이지 번호", bates: "베이츠 번호" };
+export const KIND_LABEL: Record<string, string> = { watermark: "워터마크", background: "배경화면", header: "머리글 & 바닥글", pagenum: "페이지 번호", bates: "베이츠 번호" };
 
 export function defaultDeco(kind: DecoParams["kind"]): DecoParams {
   const base: DecoParams = {
@@ -22,7 +22,7 @@ export function defaultDeco(kind: DecoParams["kind"]): DecoParams {
   return { ...base, prefix: "", position: "br", style: { ...defaultStyle, size: 9, color: "#C62828" }, margin: [36, 28, 36, 18] };
 }
 
-const BUILTIN_TEMPLATES: Record<string, { name: string; params: Partial<DecoParams> }[]> = {
+export const BUILTIN_TEMPLATES: Record<string, { name: string; params: Partial<DecoParams> }[]> = {
   watermark: [
     { name: "대외비 (대각선)", params: { text: "대외비", rotation: 45, opacity: 0.3 } },
     { name: "CONFIDENTIAL (대각선)", params: { text: "CONFIDENTIAL", rotation: 45, opacity: 0.25 } },
@@ -210,7 +210,7 @@ export function DecoTemplatesDialog({ kind }: { kind: DecoParams["kind"] }) {
   return (
     <Dlg title={`템플릿에서 ${KIND_LABEL[kind]} 추가`} okLabel="적용" onOk={async () => !!(await edit(`${KIND_LABEL[kind]} 추가`, () => api.addDeco(d.info.id, pick())))}
       extraActions={<Button style={{ marginRight: "auto" }} icon={<I.EditRegular />} onClick={() => openDialog("deco", { kind, initial: pick() })}>수정 후 적용</Button>}>
-      <div style={{ border: "1px solid #E4DCF4", borderRadius: 6, maxHeight: 300, overflow: "auto" }}>
+      <div style={{ border: "1px solid var(--t-E4DCF4)", borderRadius: 6, maxHeight: 300, overflow: "auto" }}>
         {all.map((t, i) => (
           <div key={i} className={"list-item" + (i === sel ? " active" : "")} onClick={() => setSel(i)} onDoubleClick={() => openDialog("deco", { kind, initial: { ...defaultDeco(kind), ...t.params, kind } })}>
             <I.DocumentCopyRegular />
@@ -252,7 +252,7 @@ export function DecoManageDialog({ kind, mode }: { kind: DecoParams["kind"]; mod
       return !!(await edit(`${KIND_LABEL[kind]} 제거`, () => api.removeDecos(d.info.id, sel, null)));
     }}>
       {list == null ? <Spinner size="tiny" /> : list.length === 0 ? <div>이 문서에는 이 프로그램으로 추가한 {KIND_LABEL[kind]}가 없습니다.</div> : (
-        <div style={{ border: "1px solid #E4DCF4", borderRadius: 6, maxHeight: 300, overflow: "auto" }}>
+        <div style={{ border: "1px solid var(--t-E4DCF4)", borderRadius: 6, maxHeight: 300, overflow: "auto" }}>
           {list.map((x) => (
             <div key={x.id} className={"list-item" + (sel.includes(x.id) ? " active" : "")} onClick={() => setSel(mode === "edit" ? [x.id] : sel.includes(x.id) ? sel.filter((y) => y !== x.id) : [...sel, x.id])}>
               {mode === "remove" && <Checkbox checked={sel.includes(x.id)} />}

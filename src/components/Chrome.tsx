@@ -34,7 +34,7 @@ export function TitleBar() {
       </div>
       <div className="title" data-tauri-drag-region>{title}</div>
       <div className="tsearch">
-        <I.SearchRegular style={{ color: "#6A4AAD" }} />
+        <I.SearchRegular style={{ color: "var(--t-6A4AAD)" }} />
         <input
           placeholder={d ? "문서에서 검색 (Ctrl+F)" : "검색"}
           value={q}
@@ -99,7 +99,7 @@ export function StatusBar() {
     updateDoc(d.info.id, { mode });
     saveSettings({ ui: { ...useApp.getState().settings.ui, mode } });
   };
-  const toolNames: Record<string, string> = { select: "선택", hand: "손 도구", highlight: "강조", area: "영역 강조", underline: "밑줄", strikeout: "취소선", squiggly: "구불구불한 선", caret: "삽입 기호", ink: "연필", eraser: "지우개", typewriter: "타자기", textbox: "텍스트 박스", callout: "텍스트 말풍선", square: "사각형", circle: "원", line: "선", arrow: "화살표", polygon: "다각형", polyline: "연결선", note: "노트", distance: "거리 측정", perimeter: "둘레 측정", area_measure: "영역 측정", stamp: "스탬프", file: "첨부 파일", "add-text": "텍스트 추가", "add-image": "이미지 추가", "add-link": "링크 추가", crop: "자르기", "zoom-area": "영역 확대", screenshot: "스크린샷" };
+  const toolNames: Record<string, string> = { select: "선택", hand: "손 도구", highlight: "강조", area: "영역 강조", underline: "밑줄", strikeout: "취소선", squiggly: "구불구불한 선", caret: "삽입 기호", ink: "연필", eraser: "지우개", typewriter: "타자기", textbox: "텍스트 박스", callout: "텍스트 말풍선", square: "사각형", circle: "원", line: "선", arrow: "화살표", polygon: "다각형", polyline: "연결선", note: "노트", distance: "거리 측정", perimeter: "둘레 측정", area_measure: "영역 측정", stamp: "스탬프", file: "첨부 파일", "add-text": "텍스트 추가", "add-image": "이미지 추가", "add-link": "링크 추가", crop: "자르기", "zoom-area": "영역 확대", screenshot: "스크린샷", "edit-text": "기존 텍스트 수정" };
   return (
     <div className="statusbar">
       <span>{pm ? `${(pm.w * 25.4 / 72).toFixed(0)} × ${(pm.h * 25.4 / 72).toFixed(0)} mm` : ""}</span>

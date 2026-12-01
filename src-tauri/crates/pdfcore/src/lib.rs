@@ -2,19 +2,27 @@
 //! lopdf (pure Rust) is used for every modification; PDFium renders and extracts text.
 
 pub mod annots;
+pub mod batch;
+pub mod clip;
+pub mod compare;
 pub mod compress;
 pub mod content;
+pub mod convert;
 pub mod deco;
 pub mod doc;
 pub mod fonts;
+pub mod forms;
 pub mod images;
 pub mod objects;
+pub mod ocr;
 pub mod outline;
 pub mod pages;
 pub mod print;
 pub mod geom;
 pub mod render;
+pub mod security;
 pub mod text;
+pub mod textedit;
 pub mod util;
 
 use anyhow::{anyhow, Result};

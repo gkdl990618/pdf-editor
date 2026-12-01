@@ -94,7 +94,7 @@ function AnnotProps({ d, a, page }: { d: DocView; a: AnnotInfo; page: number }) 
       )}
       {m.measure && (
         <Section title="측정">
-          <div style={{ fontSize: 15, fontWeight: 600, color: "#5A3D99", marginBottom: 6 }}>{m.measure.value || m.contents}</div>
+          <div style={{ fontSize: 15, fontWeight: 600, color: "var(--t-5A3D99)", marginBottom: 6 }}>{m.measure.value || m.contents}</div>
           <div className="muted">축척: {m.measure.from_value} {m.measure.from_unit} = {m.measure.to_value} {m.measure.to_unit}</div>
           <Button size="small" style={{ marginTop: 6 }} onClick={() => apply({ measure: { ...useApp.getState().settings.measure } })}>현재 측정 설정으로 다시 계산</Button>
         </Section>
@@ -188,7 +188,7 @@ export default function RightPanel() {
         <div className="phead">
           <div className="row" style={{ gap: 2 }}>
             <Button size="small" appearance={right === "props" ? "primary" : "subtle"} onClick={() => useApp.setState({ right: "props" })}>속성</Button>
-            <Button size="small" appearance={right === "ai" ? "primary" : "subtle"} icon={<I.SparkleRegular />} onClick={() => useApp.setState({ right: "ai" })}>Claude AI</Button>
+            <Button size="small" appearance={right === "ai" ? "primary" : "subtle"} icon={<I.SparkleRegular />} onClick={() => useApp.setState({ right: "ai" })}>AI</Button>
           </div>
           <Button size="small" appearance="subtle" icon={<I.DismissRegular />} onClick={() => useApp.setState({ right: null })} />
         </div>

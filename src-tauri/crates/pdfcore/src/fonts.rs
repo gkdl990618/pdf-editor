@@ -552,6 +552,26 @@ impl FontSet {
         Ok(out)
     }
 
+    /// Show `text` on one line starting at (x, base), horizontally scaled to exactly `width` points.
+    /// Call between BT and ET (used for the invisible OCR text layer).
+    pub fn show_fitted(&mut self, c: &mut Content, primary: usize, text: &str, size: f32, x: f32, base: f32, width: f32) {
+        let gl = self.glyphs(primary, text);
+        let natural: f32 = gl.iter().map(|g| g.adv).sum::<f32>() / 1000.0 * size;
+        let tz = if natural > 0.01 { (width / natural * 100.0).clamp(5.0, 2000.0) } else { 100.0 };
+        c.op(&format!("{} Tz 1 0 0 1 {} {} Tm", fmt(tz), fmt(x), fmt(base)));
+        let mut idx = 0;
+        while idx < gl.len() {
+            let font = gl[idx].font;
+            let mut hex = String::new();
+            while idx < gl.len() && gl[idx].font == font {
+                let (cid, _) = self.fonts[font].use_char(gl[idx].ch);
+                hex.push_str(&format!("{cid:04X}"));
+                idx += 1;
+            }
+            c.op(&format!("/F{font} {} Tf <{hex}> Tj", fmt(size)));
+        }
+    }
+
     /// Emit text lines into `c`. Coordinates: (x, top) of the text block in the current space.
     /// `box_w`: block width for alignment (points). Returns the block height.
     pub fn draw_lines(&mut self, c: &mut Content, primary: usize, lines: &[Line], st: &TextStyle, x: f32, top: f32, box_w: f32) -> f32 {
@@ -635,3 +655,47 @@ pub fn measure_block(fs: &mut FontSet, primary: usize, text: &str, st: &TextStyl
 }
 
 pub fn _unused(_: Stream) {}
+
+
+/// Installed family that best matches a font name found in a PDF ("ABCDEF+MalgunGothic-Bold" → "Malgun Gothic").
+pub fn match_family(pdf_name: &str) -> String {
+    let base = pdf_name.split_once('+').map(|(p, rest)| if p.len() == 6 && p.chars().all(|c| c.is_ascii_uppercase()) { rest } else { pdf_name }).unwrap_or(pdf_name);
+    let norm = |s: &str| -> String {
+        let mut t = s.to_lowercase();
+        for suffix in ["bolditalic", "boldoblique", "semibold", "extrabold", "bold", "italic", "oblique", "regular", "medium", "light", "black", "heavy", "psmt", "mt", "ps"] {
+            if let Some(i) = t.rfind(suffix) {
+                if i > 2 {
+                    t.truncate(i);
+                }
+            }
+        }
+        t.chars().filter(|c| c.is_alphanumeric()).collect()
+    };
+    let key = norm(base.split([',', '-']).next().unwrap_or(base));
+    if key.is_empty() {
+        return default_family();
+    }
+    let fams = list_families();
+    let mut best: Option<(usize, String)> = None;
+    for f in &fams {
+        for cand in std::iter::once(&f.name).chain(f.local.iter()) {
+            let c = norm(cand);
+            if c.is_empty() {
+                continue;
+            }
+            let score = if c == key {
+                3
+            } else if c.starts_with(&key) || key.starts_with(&c) {
+                2
+            } else if c.contains(&key) || key.contains(&c) {
+                1
+            } else {
+                0
+            };
+            if score > 0 && best.as_ref().map(|b| score > b.0).unwrap_or(true) {
+                best = Some((score, f.name.clone()));
+            }
+        }
+    }
+    best.map(|b| b.1).unwrap_or_else(default_family)
+}

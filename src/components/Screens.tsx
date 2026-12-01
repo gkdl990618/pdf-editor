@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import * as I from "@fluentui/react-icons";
+import { THEMES, swatch } from "../theme";
 import { Button } from "@fluentui/react-components";
 import { api } from "../api";
 import { useApp, openPath, openDialog, saveSettings, updateDoc, type DocView } from "../store";
@@ -58,7 +59,7 @@ export function StartScreen() {
 
 export function Backstage() {
   const d = useApp((s) => (s.active != null ? s.docs[s.active] : null));
-  const [page, setPage] = useState<"home" | "open" | "save" | "info">("home");
+  const [page, setPage] = useState<"home" | "open" | "save" | "options" | "info">("home");
   const [ver, setVer] = useState("");
   useEffect(() => {
     api.appVersion().then(setVer).catch(() => {});
@@ -85,7 +86,7 @@ export function Backstage() {
         <button disabled={!d} onClick={act(() => d && closeDoc(d.info.id))}><I.DismissRegular /> 닫기</button>
         <div style={{ flex: 1 }} />
         <button onClick={act(() => openDialog("identity"))}><I.PersonRegular /> ID 편집</button>
-        <button onClick={act(() => openDialog("apikey"))}><I.KeyRegular /> Claude API 키</button>
+        <button className={page === "options" ? "on" : ""} onClick={() => setPage("options")}><I.SettingsRegular /> 옵션</button>
         <button className={page === "info" ? "on" : ""} onClick={() => setPage("info")}><I.InfoRegular /> 정보</button>
         <button onClick={quitApp}><I.ArrowExitRegular /> 끝내기</button>
       </div>
@@ -122,25 +123,28 @@ export function Backstage() {
               ["1.7", "ISO 32000-1 표준 (권장)"],
             ].map(([v, desc]) => (
               <div key={v} className="list-item" style={{ maxWidth: 520, borderRadius: 6 }} onClick={act(() => saveDoc(undefined, true, v))}>
-                <I.DocumentPdfRegular style={{ fontSize: 22, color: "#7A5AC0" }} />
+                <I.DocumentPdfRegular style={{ fontSize: 22, color: "var(--t-7A5AC0)" }} />
                 <div><b>PDF {v}</b><div className="muted">{desc}</div></div>
               </div>
             ))}
           </>
         )}
+        {page === "options" && <OptionsPage />}
         {page === "info" && (
           <>
             <h2>정보</h2>
             <div style={{ display: "flex", gap: 18, alignItems: "center", marginBottom: 20 }}>
               <img src="/app-icon.png" width={64} height={64} alt="" />
               <div>
-                <div style={{ fontSize: 20, fontWeight: 600, color: "#2A1B47" }}>PDF editor</div>
-                <div className="muted">버전 {ver} · 1단계</div>
+                <div style={{ fontSize: 20, fontWeight: 600, color: "var(--t-2A1B47)" }}>PDF editor</div>
+                <div className="muted">버전 {ver}</div>
               </div>
             </div>
-            <div style={{ lineHeight: 1.9, color: "#3b2d55", maxWidth: 620 }}>
+            <div style={{ lineHeight: 1.9, color: "var(--t-3B2D55)", maxWidth: 620 }}>
               PDF 처리 엔진: Rust (lopdf) · 렌더링: PDFium<br />
-              화면: Microsoft Fluent UI · AI: Claude (Anthropic API)<br />
+              화면: Microsoft Fluent UI · AI: ChatGPT · Claude · Gemini (각 서비스 웹 화면)<br />
+              변환: Word·Excel·PowerPoint·한글(HWPX) 내장 변환기, Office·한글 → PDF는 설치된 프로그램 사용<br />
+              OCR: Windows 내장 OCR · 암호: AES-256<br />
               Windows에 설치된 모든 글꼴을 텍스트 추가·주석·워터마크에 사용할 수 있습니다.
             </div>
           </>
@@ -171,11 +175,37 @@ export function Organizer({ d }: { d: DocView }) {
       <div
         data-thumb={d.info.pages.length}
         data-end="1"
-        style={{ width: size, height: (size * 1.41), border: "2px dashed #CCBDEE", borderRadius: 6, display: "grid", placeItems: "center", color: "#8b7aa8", cursor: "pointer" }}
+        style={{ width: size, height: (size * 1.41), border: "2px dashed var(--t-CCBDEE)", borderRadius: 6, display: "grid", placeItems: "center", color: "var(--t-8B7AA8)", cursor: "pointer" }}
         onClick={() => openDialog("insert", { mode: "blank", at: d.info.pages.length })}
       >
         <div style={{ textAlign: "center" }}><I.AddRegular fontSize={28} /><div>페이지 추가</div></div>
       </div>
     </div>
+  );
+}
+
+
+function OptionsPage() {
+  const cur = useApp((s) => s.settings.theme);
+  return (
+    <>
+      <h2>옵션</h2>
+      <h3 style={{ fontSize: 14, margin: "0 0 10px" }}>테마 색</h3>
+      <div className="theme-grid">
+        {THEMES.map((t) => {
+          const sw = swatch(t);
+          return (
+            <button key={t.id} className={"theme-card" + (cur === t.id ? " on" : "")} onClick={() => saveSettings({ theme: t.id })} title={t.name}>
+              <span className="theme-sw" style={{ background: sw.bar }}>
+                <span style={{ background: sw.accent }} />
+              </span>
+              <span>{t.name}</span>
+              {cur === t.id && <I.CheckmarkCircleFilled className="theme-check" />}
+            </button>
+          );
+        })}
+      </div>
+      <div className="muted" style={{ marginTop: 10 }}>제목 표시줄, 리본, 버튼, 패널 색이 함께 바뀝니다. PDF 내용과 주석 색은 바뀌지 않습니다.</div>
+    </>
   );
 }

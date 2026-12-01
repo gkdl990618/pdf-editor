@@ -1,7 +1,7 @@
 import React from "react";
 import { Menu, MenuTrigger, MenuPopover, MenuList, MenuItem, MenuDivider, MenuGroup, MenuGroupHeader, Tooltip, Dropdown, Option, ToggleButton, Slider } from "@fluentui/react-components";
 import * as I from "@fluentui/react-icons";
-import { useApp, setTool, getOpts, setOpts, activeDoc, updateDoc, openDialog, toast, saveSettings, type Tool, type StampChoice } from "../store";
+import { useApp, setTool, getOpts, setOpts, activeDoc, updateDoc, openDialog, toast, saveSettings, AI_PROVIDERS, type Tool, type StampChoice, type AiProvider } from "../store";
 import {
   zoomStep, fit, setZoom, rotateView, readingMode, toggleFullscreen, rotateSelected, deleteSelectedPages, askClaude, pickFiles, IMAGE_FILTER,
   copySelection, edit, selectedPagesOrCurrent, createFromImages,
@@ -88,7 +88,7 @@ const ARROW_LABEL: Record<string, string> = { None: "없음", OpenArrow: "열린
 function ToolOptions() {
   const tool = useApp((s) => s.tool);
   useApp((s) => s.opts[s.tool]);
-  if (tool === "select" || tool === "hand" || tool === "crop" || tool === "zoom-area" || tool === "screenshot" || tool === "add-link" || tool === "add-image" || tool === "file") return null;
+  if (tool === "select" || tool === "hand" || tool === "crop" || tool === "zoom-area" || tool === "screenshot" || tool === "add-link" || tool === "add-image" || tool === "file" || tool === "edit-text" || tool === "form-text" || tool === "form-check") return null;
   const o = getOpts(tool);
   const set = (p: Parameters<typeof setOpts>[1]) => setOpts(tool, p);
   if (tool === "eraser")
@@ -310,7 +310,7 @@ function HomeTab() {
       <Group label="편집">
         <ToolBtn tool="add-text" icon={<I.TextAddRegular />} label={"텍스트\n추가"} large />
         <Btn icon={<I.ImageAddRegular />} label={"이미지\n추가"} large disabled={!hasDoc} onClick={chooseImage} />
-        <Btn icon={<I.TextEditStyleRegular />} label={"편집\n스타일"} large disabled title="기존 텍스트 직접 수정은 3단계 업데이트에서 제공됩니다" />
+        <ToolBtn tool="edit-text" icon={<I.TextEditStyleRegular />} label={"기존 텍스트\n수정"} large title="원래 PDF에 있던 글자를 한 줄씩 클릭해 고칩니다" />
       </Group>
       <Group label="도구">
         <ToolBtn tool="crop" icon={<I.CropRegular />} label="자르기" large title="자를 영역을 드래그하세요" />
@@ -320,7 +320,7 @@ function HomeTab() {
           <Btn icon={<I.CopyRegular />} label="텍스트 복사" disabled={!hasDoc} onClick={copySelection} />
         </Col>
       </Group>
-      <Group label="Claude AI">
+      <Group label="AI">
         <Btn icon={<I.SparkleRegular />} label={"AI\n요약"} large disabled={!hasDoc} onClick={() => askClaude("summarize")} />
         <Btn icon={<I.TranslateRegular />} label={"AI\n번역"} large disabled={!hasDoc} onClick={() => askClaude("translate")} />
       </Group>
@@ -346,7 +346,7 @@ function EditTab() {
         <MenuBtn icon={<I.TextNumberListLtrRegular />} label={"베이츠\n번호"} large items={decoItems("bates", "베이츠 번호")} />
       </Group>
       <Group label="편집 스타일">
-        <Btn icon={<I.TextEditStyleRegular />} label={"기존 텍스트\n수정"} large disabled title="기존 텍스트 직접 수정은 3단계 업데이트에서 제공됩니다" />
+        <ToolBtn tool="edit-text" icon={<I.TextEditStyleRegular />} label={"기존 텍스트\n수정"} large title="원래 PDF에 있던 글자를 한 줄씩 클릭해 고칩니다" />
       </Group>
       <ToolOptions />
     </>
@@ -415,18 +415,41 @@ function ConvertTab() {
   const hasDoc = useApp((s) => s.active != null);
   return (
     <>
-      <Group label="PDF에서 변환">
+      <Group label="PDF에서 Office·한글로">
+        <Btn icon={<I.DocumentRegular />} label={"Word로\n변환"} large disabled={!hasDoc} onClick={() => openDialog("convert", { format: "docx" })} title="PDF를 Word 문서(.docx)로 변환" />
+        <Btn icon={<I.TableSimpleRegular />} label={"Excel로\n변환"} large disabled={!hasDoc} onClick={() => openDialog("convert", { format: "xlsx" })} title="PDF를 Excel 통합 문서(.xlsx)로 변환" />
+        <Btn icon={<I.SlideTextRegular />} label={"PowerPoint\n로 변환"} large disabled={!hasDoc} onClick={() => openDialog("convert", { format: "pptx" })} title="PDF를 PowerPoint(.pptx)로 변환" />
+        <Btn icon={<I.DocumentDataRegular />} label={"한글로\n변환"} large disabled={!hasDoc} onClick={() => openDialog("convert", { format: "hwpx" })} title="PDF를 한글 문서(.hwpx)로 변환" />
+      </Group>
+      <Group label="PDF에서 기타 형식으로">
         <Btn icon={<I.ImageMultipleRegular />} label={"이미지로\n변환"} large disabled={!hasDoc} onClick={() => openDialog("export-images")} />
         <Btn icon={<I.DocumentTextRegular />} label={"텍스트로\n변환"} large disabled={!hasDoc} onClick={() => openDialog("export-text")} />
       </Group>
-      <Group label="Office·한글 변환 (2단계 제공 예정)">
-        <Btn icon={<I.DocumentRegular />} label={"Word로\n변환"} large disabled title="2단계 업데이트에서 제공됩니다" />
-        <Btn icon={<I.TableSimpleRegular />} label={"Excel로\n변환"} large disabled title="2단계 업데이트에서 제공됩니다" />
-        <Btn icon={<I.SlideTextRegular />} label={"PowerPoint\n로 변환"} large disabled title="2단계 업데이트에서 제공됩니다" />
-        <Btn icon={<I.DocumentDataRegular />} label={"HWP로\n변환"} large disabled title="2단계 업데이트에서 제공됩니다" />
-      </Group>
-      <Group label="PDF 생성">
+      <Group label="PDF 만들기">
+        <Btn icon={<I.DocumentPdfRegular />} label={"Office·한글\n→ PDF"} large onClick={() => openDialog("office-to-pdf")} title="Word·Excel·PowerPoint·한글 문서를 PDF로 변환 (설치된 프로그램 사용)" />
         <Btn icon={<I.ImageAddRegular />} label={"이미지에서\nPDF 생성"} large onClick={createFromImages} />
+      </Group>
+    </>
+  );
+}
+
+function FormTab() {
+  const hasDoc = useApp((s) => s.active != null);
+  const showFields = useApp((s) => s.showFields);
+  return (
+    <>
+      <Group label="양식 필드 만들기">
+        <ToolBtn tool="form-text" icon={<I.TextboxRegular />} label={"텍스트\n필드"} large title="입력 칸을 넣을 영역을 드래그하세요 (클릭하면 기본 크기)" />
+        <ToolBtn tool="form-check" icon={<I.CheckboxCheckedRegular />} label="체크박스" large title="체크박스를 넣을 위치를 클릭하거나 드래그하세요" />
+      </Group>
+      <Group label="양식 채우기">
+        <Btn icon={<I.CursorRegular />} label={"채우기\n(선택 도구)"} large disabled={!hasDoc} onClick={() => setTool("select")} title="선택 도구로 입력 칸을 클릭하면 바로 입력할 수 있습니다" />
+        <Btn icon={<I.HighlightRegular />} label={"필드\n강조"} large on={showFields} disabled={!hasDoc} onClick={() => useApp.setState({ showFields: !showFields })} title="입력할 수 있는 칸을 파란색으로 표시" />
+      </Group>
+      <Group label="안내">
+        <div className="muted" style={{ maxWidth: 260, fontSize: 11.5, lineHeight: 1.5, marginTop: 4 }}>
+          입력 칸은 선택 도구로 클릭해 채웁니다. 필드를 지우려면 필드 도구를 켠 상태에서 필드를 오른쪽 클릭하세요. 한글도 그대로 저장됩니다.
+        </div>
       </Group>
     </>
   );
@@ -553,19 +576,29 @@ function OrganizeTab() {
 
 function ToolsTab() {
   const hasDoc = useApp((s) => s.active != null);
+  const secured = useApp((s) => (s.active != null ? s.docs[s.active]?.info.secured : false));
   return (
     <>
       <Group label="문서 도구">
         <Btn icon={<I.MergeRegular />} label={"PDF\n병합"} large onClick={() => openDialog("merge")} />
         <Btn icon={<I.FolderZipRegular />} label={"PDF\n압축"} large onClick={() => openDialog("compress")} />
-        <ToolBtn tool="screenshot" icon={<I.ScreenshotRegular />} label="스크린샷" large title="영역을 드래그하면 클립보드에 복사됩니다" />
+        <Btn icon={<I.DocumentQueueRegular />} label={"일괄\n편집"} large onClick={() => openDialog("batch")} title="여러 PDF에 워터마크·암호·회전·압축 등을 한 번에 적용" />
       </Group>
-      <Group label="2단계 제공 예정">
-        <Btn icon={<I.DocumentTextRegular />} label="OCR" large disabled title="2단계 업데이트에서 제공됩니다" />
-        <Btn icon={<I.SplitHorizontalRegular />} label={"PDF\n비교"} large disabled title="2단계 업데이트에서 제공됩니다" />
-        <Btn icon={<I.DocumentQueueRegular />} label={"일괄\n편집"} large disabled title="2단계 업데이트에서 제공됩니다" />
+      <Group label="인식·비교">
+        <Btn icon={<I.ScanTextRegular />} label="OCR" large disabled={!hasDoc} onClick={() => openDialog("ocr")} title="스캔한 페이지의 글자를 인식해 검색·복사할 수 있게 만듭니다" />
+        <Btn icon={<I.SplitVerticalRegular />} label={"PDF\n비교"} large disabled={!hasDoc} onClick={() => openDialog("compare")} title="두 PDF의 달라진 글자를 찾아 표시" />
+      </Group>
+      <Group label="보안">
+        <Btn icon={<I.LockClosedRegular />} label={"암호\n설정"} large on={!!secured} disabled={!hasDoc} onClick={() => openDialog("security")} title="열기 암호와 인쇄·복사·편집 권한을 설정 (AES-256)" />
+        <Btn icon={<I.LockOpenRegular />} label={"보안\n해제"} large disabled={!hasDoc || !secured} onClick={async () => {
+          const d = activeDoc();
+          if (!d) return;
+          const info = await api.setSecurity(d.info.id, null).catch((e) => { toast(String(e), "error"); return null; });
+          if (info) { const { applyInfo } = await import("../store"); applyInfo(info); toast("보안을 해제했습니다. 저장하면 암호 없이 저장됩니다.", "success"); }
+        }} title="이 문서에 설정한 암호를 지웁니다 (저장할 때 반영)" />
       </Group>
       <Group label="문서">
+        <ToolBtn tool="screenshot" icon={<I.ScreenshotRegular />} label="스크린샷" large title="영역을 드래그하면 클립보드에 복사됩니다" />
         <Btn icon={<I.InfoRegular />} label={"파일\n속성"} large disabled={!hasDoc} onClick={() => openDialog("properties")} />
         <Btn icon={<I.PrintRegular />} label="인쇄" large disabled={!hasDoc} onClick={() => openDialog("print")} />
       </Group>
@@ -575,54 +608,40 @@ function ToolsTab() {
 
 function AiTab() {
   const hasDoc = useApp((s) => s.active != null);
-  const model = useApp((s) => s.settings.claude.model);
-  const method = useApp((s) => s.settings.claude.method);
-  const setModel = (m: string) => saveSettings({ claude: { ...useApp.getState().settings.claude, model: m } });
-  const setMethod = (m: "web" | "api") => saveSettings({ claude: { ...useApp.getState().settings.claude, method: m } });
+  const provider = useApp((s) => s.settings.ai.provider);
+  const setProvider = (p: AiProvider) => {
+    saveSettings({ ai: { ...useApp.getState().settings.ai, provider: p } });
+    if (useApp.getState().aiView) api.aiViewNewChat(p).catch(() => {});
+  };
   return (
     <>
-      <Group label="Claude">
+      <Group label="AI">
         <Btn icon={<I.SparkleRegular />} label={"AI\n요약"} large disabled={!hasDoc} onClick={() => askClaude("summarize")} />
         <Btn icon={<I.TranslateRegular />} label={"AI\n번역"} large disabled={!hasDoc} onClick={() => askClaude("translate")} />
         <Btn icon={<I.PanelLeftRegular />} label={"AI 패널\n열기"} large onClick={() => useApp.setState({ right: "ai" })} />
       </Group>
-      <Group label="설정">
+      <Group label="사용할 AI">
         <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }}>
-          <div className="row" style={{ gap: 6 }}>
-            <span className="muted">방식</span>
-            <Dropdown size="small" style={{ minWidth: 190 }} value={method === "api" ? "API (API 키 필요)" : "Claude.ai (구독)"} selectedOptions={[method === "api" ? "api" : "web"]} onOptionSelect={(_, d) => setMethod(d.optionValue as "web" | "api")}>
-              <Option value="web" text="Claude.ai (구독)">Claude.ai (구독, 추가 비용 없음)</Option>
-              <Option value="api" text="API (API 키 필요)">API (API 키 필요)</Option>
-            </Dropdown>
-          </div>
-          {method === "api" && <div className="row" style={{ gap: 6 }}>
-            <span className="muted">모델</span>
-            <Dropdown size="small" style={{ minWidth: 190 }} value={MODELS.find((m) => m.id === model)?.label ?? model} selectedOptions={[model]} onOptionSelect={(_, d) => setModel(d.optionValue as string)}>
-              {MODELS.map((m) => <Option key={m.id} value={m.id} text={m.label}>{m.label}</Option>)}
-            </Dropdown>
-          </div>}
-          {method === "api" && <Btn icon={<I.KeyRegular />} label="API 키 설정" onClick={() => openDialog("apikey")} />}
+          <Dropdown size="small" style={{ minWidth: 150 }} value={AI_PROVIDERS.find((p) => p.id === provider)?.name} selectedOptions={[provider]} onOptionSelect={(_, d) => setProvider(d.optionValue as AiProvider)}>
+            {AI_PROVIDERS.map((p) => <Option key={p.id} value={p.id}>{p.name}</Option>)}
+          </Dropdown>
+          <span className="muted" style={{ fontSize: 11 }}>각 서비스 계정으로 로그인해서 사용 (추가 비용 없음)</span>
         </div>
       </Group>
     </>
   );
 }
 
-export const MODELS = [
-  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (권장)", inP: 2, outP: 10 },
-  { id: "claude-opus-5-5", label: "Claude Opus 5.5 (최고 품질)", inP: 4, outP: 20 },
-  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (빠르고 저렴)", inP: 0.1, outP: 0.5 },
-];
-
 const TABS: { id: string; label: string; cls?: string }[] = [
   { id: "home", label: "홈" },
   { id: "edit", label: "편집" },
   { id: "annot", label: "주석" },
   { id: "convert", label: "변환" },
+  { id: "form", label: "양식" },
   { id: "view", label: "보기" },
   { id: "organize", label: "구성" },
   { id: "tools", label: "도구" },
-  { id: "ai", label: "AI (Claude)", cls: "ai" },
+  { id: "ai", label: "AI", cls: "ai" },
 ];
 
 export default function Ribbon() {
@@ -643,6 +662,7 @@ export default function Ribbon() {
         {tab === "edit" && <EditTab />}
         {tab === "annot" && <AnnotTab />}
         {tab === "convert" && <ConvertTab />}
+        {tab === "form" && <FormTab />}
         {tab === "view" && <ViewTab />}
         {tab === "organize" && <OrganizeTab />}
         {tab === "tools" && <ToolsTab />}

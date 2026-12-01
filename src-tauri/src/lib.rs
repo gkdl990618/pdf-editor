@@ -1,7 +1,8 @@
-mod claude;
-mod claude_view;
+mod ai;
+mod ai_view;
 mod commands;
 mod engine;
+mod office;
 mod settings;
 
 use std::path::PathBuf;
@@ -150,25 +151,39 @@ pub fn run() {
             commands::extract_attachment_temp,
             commands::print_prepare,
             commands::print_native,
+            commands::set_security,
+            commands::get_security,
+            commands::batch_run,
+            commands::compare_docs,
+            commands::ocr_pages,
+            commands::office_status,
+            commands::convert_to_pdf,
+            commands::export_office,
+            commands::list_pdfs,
+            commands::page_fields,
+            commands::set_field_value,
+            commands::add_field,
+            commands::move_field,
+            commands::delete_field,
+            commands::text_lines,
+            commands::replace_text,
+            commands::clip_copy_annot,
+            commands::clip_paste_annot,
+            commands::object_image_temp,
+            commands::clipboard_image_temp,
             commands::image_size,
             settings::get_settings,
             settings::set_settings,
-            settings::set_api_key,
-            settings::has_api_key,
-            settings::delete_api_key,
             settings::store_asset,
             settings::write_text_file,
-            claude::claude_run,
-            claude::claude_cancel,
-            claude::claude_test,
-            claude::claude_prepare_web,
-            claude::clipboard_set_text,
-            claude::clipboard_get_text,
-            claude_view::claude_view_set,
-            claude_view::claude_view_new_chat,
-            claude_view::claude_view_focus,
-            claude_view::claude_view_reload,
-            claude_view::claude_view_open_external,
+            ai::ai_prepare,
+            ai::clipboard_set_text,
+            ai::clipboard_get_text,
+            ai_view::ai_view_set,
+            ai_view::ai_view_new_chat,
+            ai_view::ai_view_focus,
+            ai_view::ai_view_reload,
+            ai_view::ai_view_open_external,
         ])
         .run(tauri::generate_context!())
         .expect("error while running PDF editor");
