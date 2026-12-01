@@ -154,6 +154,8 @@ pub fn run() {
             settings::set_api_key,
             settings::has_api_key,
             settings::delete_api_key,
+            settings::store_asset,
+            settings::write_text_file,
             claude::claude_run,
             claude::claude_cancel,
             claude::claude_test,

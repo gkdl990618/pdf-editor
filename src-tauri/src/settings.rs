@@ -71,3 +71,22 @@ pub async fn delete_api_key() -> Result<(), String> {
         Err(e) => Err(format!("API 키 삭제 실패: {e}")),
     }
 }
+
+/// Copy a user file (stamp image, signature image) into the app folder so it stays available.
+#[tauri::command]
+pub async fn store_asset(path: String) -> Result<String, String> {
+    let src = std::path::Path::new(&path);
+    let dir = CONFIG_DIR.get().cloned().unwrap_or_else(std::env::temp_dir).join("assets");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let ext = src.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_else(|| "png".into());
+    let dst = dir.join(format!("{}.{}", uuid::Uuid::new_v4().simple(), ext));
+    std::fs::copy(src, &dst).map_err(|e| format!("파일 복사 실패: {e}"))?;
+    Ok(dst.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub async fn write_text_file(path: String, text: String) -> Result<(), String> {
+    let mut bytes = vec![0xEF, 0xBB, 0xBF];
+    bytes.extend_from_slice(text.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes());
+    std::fs::write(&path, bytes).map_err(|e| format!("파일 저장 실패: {e}"))
+}

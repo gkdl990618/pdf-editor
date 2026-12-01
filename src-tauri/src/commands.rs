@@ -909,9 +909,9 @@ pub async fn image_size(path: String) -> R<[u32; 2]> {
     .map_err(|e| e.to_string())?
 }
 
-/// Page image for the custom protocol: pdfpage://localhost/{doc}/{page}/{scale_milli}/{rev}/{annots}
+/// Page image for the custom protocol: pdfpage://localhost/{doc}_{page}_{scale_milli}_{rev}_{annots}
 pub fn render_for_protocol(path: &str) -> Result<Vec<u8>, String> {
-    let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    let parts: Vec<&str> = path.trim_start_matches('/').split(|c| c == '_' || c == '/').collect();
     if parts.len() < 5 {
         return Err("bad path".into());
     }
