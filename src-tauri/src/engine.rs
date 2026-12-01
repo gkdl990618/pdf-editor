@@ -18,6 +18,8 @@ impl Engine {
             .name("pdf-engine".into())
             .stack_size(16 * 1024 * 1024)
             .spawn(move || {
+                // printer drivers may show dialogs (e.g. "Microsoft Print to PDF") from this thread
+                pdfcore::print::com_init();
                 let mut err = None;
                 let mut core = None;
                 for d in &lib_dirs {

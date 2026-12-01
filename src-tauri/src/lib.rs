@@ -1,4 +1,5 @@
 mod claude;
+mod claude_view;
 mod commands;
 mod engine;
 mod settings;
@@ -36,7 +37,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             let files = pdf_args(&argv);
-            if let Some(w) = app.get_webview_window("main") {
+            if let Some(w) = app.get_window("main") {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
             }
@@ -148,6 +149,7 @@ pub fn run() {
             commands::save_attachment,
             commands::extract_attachment_temp,
             commands::print_prepare,
+            commands::print_native,
             commands::image_size,
             settings::get_settings,
             settings::set_settings,
@@ -162,6 +164,11 @@ pub fn run() {
             claude::claude_prepare_web,
             claude::clipboard_set_text,
             claude::clipboard_get_text,
+            claude_view::claude_view_set,
+            claude_view::claude_view_new_chat,
+            claude_view::claude_view_focus,
+            claude_view::claude_view_reload,
+            claude_view::claude_view_open_external,
         ])
         .run(tauri::generate_context!())
         .expect("error while running PDF editor");

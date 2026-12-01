@@ -2,9 +2,9 @@ import React, { useEffect, useState } from "react";
 import { Field, Input, Dropdown, Option, Checkbox, RadioGroup, Radio, Button, Slider, SpinButton, Spinner } from "@fluentui/react-components";
 import * as I from "@fluentui/react-icons";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { api, errMsg, type Rect, type LabelRange, type DocProps, type CompressOpts, type OutlineItem } from "../api";
-import { useApp, activeDoc, applyInfo, addDoc, toast, run, closeDialog, updateDoc, type DocView } from "../store";
-import { edit, pickPdf, pickFiles, pickFolder, pickSave, IMAGE_FILTER, reveal, selectedPagesOrCurrent, openExternalFile } from "../actions";
+import { api, errMsg, pageUrl, type Rect, type LabelRange, type DocProps, type CompressOpts, type OutlineItem } from "../api";
+import { useApp, activeDoc, applyInfo, addDoc, toast, run, closeDialog, updateDoc, saveSettings, type DocView } from "../store";
+import { edit, pickPdf, pickFiles, pickFolder, pickSave, IMAGE_FILTER, reveal, selectedPagesOrCurrent, openExternalFile, printPages } from "../actions";
 import { PageRangeField, parseRanges, toRanges, PAGE_SIZES, mm, pt, fmtBytes, Section } from "../components/common";
 import { Dlg } from "./Dlg";
 
@@ -575,32 +575,50 @@ export function PropertiesDialog() {
 
 export function PrintDialog() {
   const d = useDoc();
+  const saved = useApp((s) => s.settings.print);
   const [range, setRange] = useState("");
-  const [dpi, setDpi] = useState(200);
+  const [fit, setFit] = useState<"fit" | "shrink" | "actual">(saved?.fit ?? "fit");
+  const [autoRotate, setAutoRotate] = useState(saved?.autoRotate ?? true);
+  const [annots, setAnnots] = useState(saved?.annots ?? true);
+  const [idx, setIdx] = useState(0);
+  const pages = React.useMemo(() => { try { return parseRanges(range, d.info.pages.length); } catch { return []; } }, [range, d.info.pages.length]);
+  useEffect(() => setIdx(0), [range]);
+  const cur = pages.length ? pages[Math.min(idx, pages.length - 1)] : -1;
+  const meta = cur >= 0 ? d.info.pages[cur] : null;
+  const BOX_W = 210, BOX_H = 280;
+  const sc = meta ? Math.min(BOX_W / meta.w, BOX_H / meta.h) : 1;
   return (
-    <Dlg title="인쇄" okLabel="인쇄" onOk={async () => {
-      const pages = parseRanges(range, d.info.pages.length);
-      if (pages.length > 300) { toast("한 번에 300쪽까지 인쇄할 수 있습니다. 범위를 나눠 주세요.", "error"); return false; }
-      const files = await run(`인쇄용 페이지를 준비하는 중 (${pages.length}쪽)`, () => api.printPrepare(d.info.id, pages, dpi));
-      if (!files) return false;
-      const root = document.getElementById("print-root")!;
-      root.innerHTML = "";
-      await Promise.all(files.map((f) => new Promise<void>((res) => {
-        const img = new Image();
-        img.onload = () => res();
-        img.onerror = () => res();
-        img.src = convertFileSrc(f);
-        root.appendChild(img);
-      })));
+    <Dlg title="인쇄" okLabel="인쇄" width={620} okDisabled={!pages.length} onOk={async () => {
+      saveSettings({ print: { fit, autoRotate, annots } });
       closeDialog();
-      setTimeout(() => { window.print(); setTimeout(() => (root.innerHTML = ""), 1000); }, 100);
+      await printPages(d.info.id, { pages, fit, autoRotate, annots });
       return false;
     }}>
-      <Field label="페이지 범위"><PageRangeField value={range} onChange={setRange} count={d.info.pages.length} current={d.page} selected={d.selPages} /></Field>
-      <Field label="인쇄 품질">
-        <RadioGroup layout="horizontal" value={String(dpi)} onChange={(_, v) => setDpi(parseInt(v.value))}><Radio value="150" label="보통 (150dpi)" /><Radio value="200" label="좋음 (200dpi)" /><Radio value="300" label="최고 (300dpi)" /></RadioGroup>
-      </Field>
-      <div className="muted">다음 화면에서 프린터, 용지, 양면 인쇄 등을 선택합니다.</div>
+      <div style={{ display: "flex", gap: 18 }}>
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+          <Field label="페이지 범위"><PageRangeField value={range} onChange={setRange} count={d.info.pages.length} current={d.page} selected={d.selPages} /></Field>
+          <Field label="크기 조정">
+            <RadioGroup value={fit} onChange={(_, v) => setFit(v.value as typeof fit)}>
+              <Radio value="fit" label="용지에 맞춤" />
+              <Radio value="shrink" label="큰 페이지만 줄이기" />
+              <Radio value="actual" label="실제 크기 (100%)" />
+            </RadioGroup>
+          </Field>
+          <Checkbox label="페이지 방향에 맞춰 자동 회전" checked={autoRotate} onChange={(_, v) => setAutoRotate(!!v.checked)} />
+          <Checkbox label="주석 인쇄 (강조, 메모, 도장 등)" checked={annots} onChange={(_, v) => setAnnots(!!v.checked)} />
+          <div className="muted">[인쇄]를 누르면 Windows 인쇄 창이 열립니다. 프린터, 용지, 매수, 양면 인쇄는 그 창의 [기본 설정]에서 고릅니다.</div>
+        </div>
+        <div style={{ width: BOX_W + 20, flex: "none", display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+          <div className="print-preview" style={{ width: BOX_W + 12, height: BOX_H + 12 }}>
+            {meta && <img key={`${cur}-${annots}`} src={pageUrl(d.info.id, cur, sc * Math.max(1, window.devicePixelRatio || 1), meta.rev, annots)} style={{ width: meta.w * sc, height: meta.h * sc }} alt="" draggable={false} />}
+          </div>
+          <div className="row" style={{ gap: 4 }}>
+            <Button size="small" appearance="subtle" icon={<I.ChevronLeftRegular />} disabled={idx <= 0} onClick={() => setIdx(idx - 1)} />
+            <span className="muted" style={{ minWidth: 86, textAlign: "center" }}>{pages.length ? `${Math.min(idx, pages.length - 1) + 1} / ${pages.length}쪽` : "페이지 없음"}</span>
+            <Button size="small" appearance="subtle" icon={<I.ChevronRightRegular />} disabled={idx >= pages.length - 1} onClick={() => setIdx(idx + 1)} />
+          </div>
+        </div>
+      </div>
     </Dlg>
   );
 }

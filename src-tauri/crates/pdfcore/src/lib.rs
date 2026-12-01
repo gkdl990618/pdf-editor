@@ -11,6 +11,7 @@ pub mod images;
 pub mod objects;
 pub mod outline;
 pub mod pages;
+pub mod print;
 pub mod geom;
 pub mod render;
 pub mod text;

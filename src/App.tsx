@@ -1,6 +1,5 @@
 import React, { useEffect } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { listen } from "@tauri-apps/api/event";
 import { Spinner, Button } from "@fluentui/react-components";
 import * as I from "@fluentui/react-icons";
@@ -62,8 +61,10 @@ function DialogHost() {
 
 function Toasts() {
   const toasts = useApp((s) => s.toasts);
+  const claudeView = useApp((s) => s.claudeView && s.right === "ai");
+  const rightWidth = useApp((s) => s.settings.ui.rightWidth);
   return (
-    <div className="toasts">
+    <div className="toasts" style={claudeView ? { right: rightWidth + 18 } : undefined}>
       {toasts.map((t) => (
         <div key={t.id} className={"toast " + t.kind}>
           {t.kind === "error" ? <I.ErrorCircleRegular /> : t.kind === "success" ? <I.CheckmarkCircleRegular /> : <I.InfoRegular />}
@@ -172,7 +173,8 @@ export default function App() {
     api.fonts().then((fonts) => useApp.setState({ fonts })).catch(() => {});
     api.startupFiles().then((files) => files.forEach((f) => openPath(f))).catch(() => {});
     const un1 = listen<string[]>("open-files", (e) => e.payload.forEach((f) => openPath(f)));
-    const un2 = getCurrentWebview().onDragDropEvent((e) => {
+    // window-level listener: still fires after the claude.ai child view is added to the window
+    const un2 = getCurrentWindow().onDragDropEvent((e) => {
       if (e.payload.type === "drop") openDropped(e.payload.paths);
     });
     const un3 = getCurrentWindow().onCloseRequested(async (e) => {

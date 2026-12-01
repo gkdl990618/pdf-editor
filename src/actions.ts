@@ -1,6 +1,7 @@
 import { open as openDlg, save as saveDlg } from "@tauri-apps/plugin-dialog";
 import { openPath as openExternal, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { api, errMsg, type AnnotModel, type DocInfo, type ObjModel, type Rect } from "./api";
 import {
   useApp, activeDoc, applyInfo, addDoc, run, toast, updateDoc, openDialog, confirmBox, openPath, requestScroll, getOpts, scaleOf, setTool,
@@ -334,6 +335,41 @@ export async function printDoc() {
   const d = activeDoc();
   if (!d) return;
   openDialog("print");
+}
+
+export interface PrintChoice { pages: number[]; fit: "fit" | "shrink" | "actual"; autoRotate: boolean; annots: boolean }
+
+/** Windows print dialog + direct (vector) printing. Falls back to the browser preview elsewhere. */
+export async function printPages(docId: number, c: PrintChoice) {
+  try {
+    const printer = await api.printNative(docId, { pages: c.pages, fit: c.fit, auto_rotate: c.autoRotate, annots: c.annots }, ([k, n]) => {
+      useApp.setState({ busy: k < n ? `인쇄 중 (${k + 1}/${n}쪽)` : null });
+    });
+    useApp.setState({ busy: null });
+    if (printer) toast(`${c.pages.length}쪽을 '${printer}'(으)로 보냈습니다`, "success");
+  } catch (e) {
+    useApp.setState({ busy: null });
+    const m = errMsg(e);
+    if (m === "UNSUPPORTED") return printViaPreview(docId, c.pages, c.annots);
+    toast(`인쇄하지 못했습니다: ${m}`, "error", { label: "미리보기 방식으로 인쇄", run: () => printViaPreview(docId, c.pages, c.annots) });
+  }
+}
+
+/** Old path: page images + the browser print preview (slow for long documents). */
+export async function printViaPreview(docId: number, pages: number[], annots = true, dpi = 150) {
+  if (pages.length > 300) { toast("이 방식은 한 번에 300쪽까지 인쇄할 수 있습니다. 범위를 나눠 주세요.", "error"); return; }
+  const files = await run(`인쇄용 페이지를 준비하는 중 (${pages.length}쪽)`, () => api.printPrepare(docId, pages, dpi, annots));
+  if (!files) return;
+  const root = document.getElementById("print-root")!;
+  root.innerHTML = "";
+  await Promise.all(files.map((f) => new Promise<void>((res) => {
+    const img = new Image();
+    img.onload = () => res();
+    img.onerror = () => res();
+    img.src = convertFileSrc(f);
+    root.appendChild(img);
+  })));
+  setTimeout(() => { window.print(); setTimeout(() => (root.innerHTML = ""), 1000); }, 100);
 }
 
 export function startStampPlacement() {

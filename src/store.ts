@@ -62,6 +62,7 @@ export interface Settings {
   dept: string;
   position: string;
   recent: { path: string; name: string; time: number }[];
+  print?: { fit: "fit" | "shrink" | "actual"; autoRotate: boolean; annots: boolean };
   claude: { method: "web" | "api"; model: string; targetLang: string; summaryStyle: string; translateStyle: string; withPdf: boolean };
   templates: Record<string, { name: string; params: Record<string, unknown> }[]>;
   stamps: CustomStamp[];
@@ -157,6 +158,8 @@ export interface State {
   dialog: DialogReq | null;
   confirmReq: ConfirmReq | null;
   aiPrefill: { mode: "summarize" | "translate"; text?: string; ts: number } | null;
+  /** the embedded claude.ai view is on screen (toasts move out of its way) */
+  claudeView: boolean;
   pendingImage: { path: string; w: number; h: number } | null;
 }
 
@@ -188,6 +191,7 @@ export const useApp = create<State>(() => ({
   dialog: null,
   confirmReq: null,
   aiPrefill: null,
+  claudeView: false,
   pendingImage: null,
 }));
 

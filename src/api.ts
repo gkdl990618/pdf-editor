@@ -129,7 +129,12 @@ export const api = {
   attachments: (id: number) => call<AttachmentInfo[]>("list_attachments", { id }),
   saveAttachment: (id: number, source: string, name: string, path: string) => call<void>("save_attachment", { id, source, name, path }),
   attachmentTemp: (id: number, source: string, name: string) => call<string>("extract_attachment_temp", { id, source, name }),
-  printPrepare: (id: number, pages: number[], dpi: number) => call<string[]>("print_prepare", { id, pages, dpi }),
+  printPrepare: (id: number, pages: number[], dpi: number, annots = true) => call<string[]>("print_prepare", { id, pages, dpi, annots }),
+  printNative: (id: number, opts: { pages: number[]; fit: string; auto_rotate: boolean; annots: boolean }, onProgress: (p: [number, number]) => void) => {
+    const ch = new Channel<[number, number]>();
+    ch.onmessage = onProgress;
+    return call<string>("print_native", { id, opts, onProgress: ch });
+  },
   imageSize: (path: string) => call<[number, number]>("image_size", { path }),
   getSettings: () => call<Record<string, unknown>>("get_settings"),
   setSettings: (value: unknown) => call<void>("set_settings", { value }),
@@ -143,6 +148,11 @@ export const api = {
   claudePrepareWeb: (req: Record<string, unknown>) => call<{ prompt: string; pdf_path: string | null; chars: number }>("claude_prepare_web", { req }),
   clipboardSetText: (text: string) => call<void>("clipboard_set_text", { text }),
   clipboardGetText: () => call<string>("clipboard_get_text"),
+  claudeViewSet: (visible: boolean, x: number, y: number, w: number, h: number) => call<void>("claude_view_set", { visible, x, y, w, h }),
+  claudeViewNewChat: () => call<void>("claude_view_new_chat"),
+  claudeViewFocus: () => call<void>("claude_view_focus"),
+  claudeViewReload: () => call<void>("claude_view_reload"),
+  claudeViewOpenExternal: () => call<void>("claude_view_open_external"),
   claudeRun: (req: Record<string, unknown>, onEvent: (e: ClaudeEvent) => void) => {
     const ch = new Channel<ClaudeEvent>();
     ch.onmessage = onEvent;

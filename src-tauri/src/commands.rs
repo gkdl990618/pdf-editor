@@ -880,16 +880,48 @@ pub async fn extract_attachment_temp(id: u32, source: String, name: String) -> R
     }).await
 }
 
+/// Print through the Windows print dialog; PDFium draws each page directly into the printer DC.
+/// Returns the printer name, or an empty string when the dialog was cancelled.
+#[tauri::command]
+pub async fn print_native(window: tauri::Window, id: u32, opts: pdfcore::print::PrintOpts, on_progress: tauri::ipc::Channel<[usize; 2]>) -> R<String> {
+    #[cfg(windows)]
+    {
+        let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+        let job = tauri::async_runtime::spawn_blocking(move || pdfcore::print::choose_printer(hwnd))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{e:#}"))?;
+        let Some(job) = job else { return Ok(String::new()) };
+        let printer = job.printer.clone();
+        engine()
+            .run(move |c| {
+                let d = c.doc(id)?;
+                let name = d.name.clone();
+                pdfcore::print::print_pages(d, &job, &name, &opts, |k, n| {
+                    let _ = on_progress.send([k, n]);
+                })
+            })
+            .await?;
+        Ok(printer)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, id, opts, on_progress);
+        Err("UNSUPPORTED".into())
+    }
+}
+
 /// Render pages for printing into temp PNG files.
 #[tauri::command]
-pub async fn print_prepare(id: u32, pages: Vec<usize>, dpi: f32) -> R<Vec<String>> {
+pub async fn print_prepare(id: u32, pages: Vec<usize>, dpi: f32, annots: Option<bool>) -> R<Vec<String>> {
+    let annots = annots.unwrap_or(true);
     engine().run(move |c| {
         let d = c.doc(id)?;
         let dir = std::env::temp_dir().join("pdf-editor-print").join(util::random_tag());
         std::fs::create_dir_all(&dir)?;
         let mut out = Vec::new();
         for p in pages {
-            let img = render::render_rgba(d, p, dpi / 72.0, true)?;
+            let img = render::render_rgba(d, p, dpi / 72.0, annots)?;
             let path = dir.join(format!("p{:04}.png", p));
             std::fs::write(&path, render::encode_png(&img, true)?)?;
             out.push(path.to_string_lossy().into_owned());
