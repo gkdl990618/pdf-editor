@@ -174,14 +174,14 @@ function StampMenu() {
       <MenuTrigger disableButtonEnhancement>
         <span style={{ display: "inline-flex" }}><Btn icon={<I.CertificateRegular />} label="스탬프" large chevron on={useApp.getState().tool === "stamp"} /></span>
       </MenuTrigger>
-      <MenuPopover style={{ width: 380, maxHeight: 560, overflow: "auto" }}>
+      <MenuPopover style={{ width: 360, maxWidth: "none", maxHeight: 560, overflowY: "auto", overflowX: "hidden" }}>
         {STAMP_GROUPS.map((g) => (
           <MenuGroup key={g.name}>
             <MenuGroupHeader>{g.name}</MenuGroupHeader>
             <div className="stamp-gallery">
               {g.items.map((c) => (
                 <button key={c.name} disabled={!hasDoc} onClick={() => choose(c)} title={c.name}>
-                  <StampPreview c={c} width={150} />
+                  <StampPreview c={c} width={140} />
                 </button>
               ))}
             </div>
@@ -229,7 +229,7 @@ function SignatureMenu() {
       <MenuTrigger disableButtonEnhancement>
         <span style={{ display: "inline-flex" }}><Btn icon={<I.SignatureRegular />} label="서명" large chevron /></span>
       </MenuTrigger>
-      <MenuPopover style={{ width: 320 }}>
+      <MenuPopover style={{ width: 320, maxWidth: "none" }}>
         {sigs.length > 0 && (
           <div className="stamp-gallery" style={{ gridTemplateColumns: "1fr" }}>
             {sigs.map((c) => (
@@ -434,7 +434,11 @@ function ConvertTab() {
 
 function ViewTab() {
   const d = useApp((s) => (s.active != null ? s.docs[s.active] : null));
-  const st = useApp((s) => ({ grid: s.grid, rulers: s.rulers, tile: s.tile, order: s.order.length }));
+  const grid = useApp((s) => s.grid);
+  const rulers = useApp((s) => s.rulers);
+  const tile = useApp((s) => s.tile);
+  const orderLen = useApp((s) => s.order.length);
+  const st = { grid, rulers, tile, order: orderLen };
   const hasDoc = !!d;
   const setMode = (mode: "single" | "continuous" | "two" | "two-continuous") => {
     if (!d) return;

@@ -3,7 +3,7 @@ import { Field, Input, Dropdown, Option, RadioGroup, Radio, Button, Checkbox, Sw
 import * as I from "@fluentui/react-icons";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, errMsg, type Rect, type Pt, type StampModel } from "../api";
-import { useApp, toast, saveSettings, closeDialog, getOpts, defaultStyle, type CustomStamp, type Signature } from "../store";
+import { useApp, toast, saveSettings, closeDialog, getOpts, defaultStyle, uid, type CustomStamp, type Signature } from "../store";
 import { createAnnot, pickFiles, IMAGE_FILTER } from "../actions";
 import { ColorPicker, FontPicker, SizeInput, mm, pt } from "../components/common";
 import { StampPreview } from "../components/StampPreview";
@@ -166,7 +166,7 @@ export function StampCreateDialog({ mode }: { mode: "image" | "dynamic" }) {
       if (!name.trim()) { toast("이름을 입력하세요", "error"); return false; }
       let m = model;
       if (mode === "image" && image) m = { ...model, image: await api.storeAsset(image) };
-      const st: CustomStamp = { id: crypto.randomUUID(), name: name.trim(), category: category.trim() || "사용자 지정", w, h, model: m };
+      const st: CustomStamp = { id: uid(), name: name.trim(), category: category.trim() || "사용자 지정", w, h, model: m };
       saveSettings({ stamps: [...useApp.getState().settings.stamps, st] });
       toast("스탬프를 만들었습니다. [스탬프] 메뉴에서 사용할 수 있습니다.", "success");
     }}>
@@ -252,17 +252,17 @@ export function SignatureDialog() {
       const norm = paths.map((p) => p.map((q) => [(q[0] - x0 + pad) / (pw + 2 * pad), (q[1] - y0 + pad) / (ph + 2 * pad)] as Pt));
       const ar = ((pw + 2 * pad) * W) / ((ph + 2 * pad) * H);
       const w = 140;
-      return { id: crypto.randomUUID(), name, w, h: w / ar, model: { kind: "drawn", text: "", sub: "", color, paths: norm, stroke: 0, shape: "none", white_to_alpha: false, style: null } };
+      return { id: uid(), name, w, h: w / ar, model: { kind: "drawn", text: "", sub: "", color, paths: norm, stroke: 0, shape: "none", white_to_alpha: false, style: null } };
     }
     if (tab === "type") {
       if (!text.trim()) return null;
       const w = Math.max(80, text.length * 22);
-      return { id: crypto.randomUUID(), name, w, h: 40, model: { kind: "typed", text, sub: "", color, paths: [], stroke: 0, shape: "none", white_to_alpha: false, style: { ...defaultStyle, family } } };
+      return { id: uid(), name, w, h: 40, model: { kind: "typed", text, sub: "", color, paths: [], stroke: 0, shape: "none", white_to_alpha: false, style: { ...defaultStyle, family } } };
     }
     if (!image) return null;
     const stored = await api.storeAsset(image);
     const w = 140;
-    return { id: crypto.randomUUID(), name, w, h: w / aspect, model: { kind: "image", text: "", sub: "", color: "#000000", image: stored, paths: [], stroke: 0, shape: "none", white_to_alpha: true, style: null } };
+    return { id: uid(), name, w, h: w / aspect, model: { kind: "image", text: "", sub: "", color: "#000000", image: stored, paths: [], stroke: 0, shape: "none", white_to_alpha: true, style: null } };
   };
   return (
     <Dlg title="서명 만들기" width={560} okLabel="저장" onOk={async () => {

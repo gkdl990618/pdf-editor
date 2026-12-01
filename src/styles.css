@@ -150,7 +150,7 @@ input, textarea, select, button { font-family: inherit; }
 .recent .row .nm { font-weight: 500; color: #2a1f3d; }
 .recent .row .pth { color: #8a7da3; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent .row .tm { margin-left: auto; color: #8a7da3; font-size: 11.5px; white-space: nowrap; }
-.backstage { position: absolute; inset: 0; z-index: 50; display: flex; background: #fff; }
+.backstage { position: fixed; top: 40px; left: 0; right: 0; bottom: 0; z-index: 50; display: flex; background: #fff; }
 .backstage .bs-nav { width: 220px; background: #7A5AC0; color: #fff; display: flex; flex-direction: column; padding: 10px 0; flex: none; }
 .backstage .bs-nav button { height: 40px; border: 0; background: transparent; color: #fff; text-align: left; padding: 0 22px; font-size: 13.5px; display: flex; align-items: center; gap: 12px; }
 .backstage .bs-nav button:hover { background: rgba(255,255,255,.14); }
@@ -196,7 +196,7 @@ input, textarea, select, button { font-family: inherit; }
 .ctxmenu button:hover { background: #F1ECFB; }
 .ctxmenu hr { border: 0; border-top: 1px solid #EEE8F7; margin: 4px 0; }
 .stamp-gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; padding: 4px; max-height: 420px; overflow: auto; }
-.stamp-gallery button { border: 1px solid #E4DCF4; background: #fff; border-radius: 6px; padding: 6px; height: 54px; display: flex; align-items: center; justify-content: center; }
+.stamp-gallery button { border: 1px solid #E4DCF4; background: #fff; border-radius: 6px; padding: 6px; height: 54px; display: flex; align-items: center; justify-content: center; min-width: 0; overflow: hidden; }
 .stamp-gallery button:hover { border-color: #AC95DE; background: #F7F4FD; }
 .sig-pad { border: 1px dashed #AC95DE; border-radius: 8px; background: #fff; touch-action: none; cursor: crosshair; }
 .reading .titlebar, .reading .rtabs, .reading .ribbon, .reading .dtabs, .reading .statusbar, .reading .lrail, .reading .lpanel, .reading .rpanel { display: none !important; }

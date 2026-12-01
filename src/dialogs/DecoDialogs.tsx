@@ -80,7 +80,7 @@ export function DecoDialog({ kind, editId, initial }: { kind: DecoParams["kind"]
     }} extraActions={
       <div className="row" style={{ marginRight: "auto" }}>
         <Input size="small" placeholder="템플릿 이름" value={tplName} onChange={(_, v) => setTplName(v.value)} style={{ width: 130 }} />
-        <Button size="small" icon={<I.SaveRegular />} onClick={saveTemplate}>템플릿 저장</Button>
+        <Button size="small" icon={<I.SaveRegular />} onClick={saveTemplate} style={{ whiteSpace: "nowrap", minWidth: "fit-content" }}>템플릿 저장</Button>
       </div>
     }>
       {(kind === "watermark" || kind === "background") && (

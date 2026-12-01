@@ -22,7 +22,7 @@ export function Dlg({ title, children, onOk, okLabel = "적용", width = 480, ca
         <DialogBody>
           <DialogTitle>{title}</DialogTitle>
           <DialogContent style={{ maxHeight: "70vh", overflow: "auto", paddingTop: 6 }}>{children}</DialogContent>
-          <DialogActions>
+          <DialogActions style={{ alignItems: "center" }}>
             {extraActions}
             {busy && <Spinner size="tiny" />}
             {!hideOk && <Button appearance="primary" onClick={ok} disabled={busy || okDisabled}>{okLabel}</Button>}

@@ -4,7 +4,7 @@ import { Button, Dropdown, Option, Checkbox, Textarea, Input, Spinner, Tab, TabL
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { api, errMsg } from "../api";
-import { useApp, saveSettings, openDialog, toast } from "../store";
+import { useApp, saveSettings, openDialog, toast, uid, copyText } from "../store";
 import { selectedText, createAnnot, pickSave } from "../actions";
 import { parseRanges } from "./common";
 import { MODELS } from "./Ribbon";
@@ -90,7 +90,7 @@ export default function AiPanel() {
       toast("선택한 텍스트가 없습니다. 문서에서 텍스트를 드래그한 뒤 다시 시도하세요.", "error");
       return;
     }
-    const id = crypto.randomUUID();
+    const id = uid();
     reqId.current = id;
     buf.current = "";
     setOut("");
@@ -237,7 +237,7 @@ export default function AiPanel() {
       </div>
       {out && !running && (
         <div style={{ borderTop: "1px solid #EEE8F7", padding: "6px 10px", display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
-          <Button size="small" appearance="subtle" icon={<I.CopyRegular />} onClick={() => navigator.clipboard.writeText(out).then(() => toast("복사했습니다", "success"))}>복사</Button>
+          <Button size="small" appearance="subtle" icon={<I.CopyRegular />} onClick={() => copyText(out).then(() => toast("복사했습니다", "success"))}>복사</Button>
           <Button size="small" appearance="subtle" icon={<I.NoteRegular />} onClick={async () => { await createAnnot(d.page, { kind: "note", points: [[20, 20]], contents: out, color: "#FFC107" }); toast("현재 페이지에 노트로 추가했습니다", "success"); }}>노트로 추가</Button>
           <Button size="small" appearance="subtle" icon={<I.SaveRegular />} onClick={async () => { const p = await pickSave(`${d.info.name.replace(/\.pdf$/i, "")}_${mode === "summarize" ? "요약" : "번역"}.md`, [{ name: "Markdown", extensions: ["md"] }, { name: "텍스트", extensions: ["txt"] }]); if (p) { try { await api.writeText(p, out); toast("저장했습니다", "success"); } catch (e) { toast(errMsg(e), "error"); } } }}>파일로 저장</Button>
           {usage && <span className="muted" style={{ marginLeft: "auto" }}>입력 {usage.i.toLocaleString()} · 출력 {usage.o.toLocaleString()} 토큰 (약 ${cost.toFixed(3)})</span>}

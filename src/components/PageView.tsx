@@ -83,7 +83,7 @@ export default function PageView({ docId, page, left, top, scale }: { docId: num
   const w = pm.w * scale;
   const h = pm.h * scale;
   const dpr = window.devicePixelRatio || 1;
-  const rscale = Math.min(8, Math.ceil(scale * dpr * 4) / 4);
+  const rscale = Math.min(8, Math.sqrt(16e6 / (pm.w * pm.h)), Math.ceil(scale * dpr * 4) / 4);
   const url = pageUrl(docId, page, rscale, rev, showAnnots);
   const [shown, setShown] = useState(url);
   const [loadedOnce, setLoadedOnce] = useState(false);

@@ -265,7 +265,8 @@ export async function selectedText(): Promise<{ page: number; text: string; rect
 export async function copySelection() {
   const s = await selectedText();
   if (s && s.text) {
-    await navigator.clipboard.writeText(s.text);
+    const { copyText } = await import("./store");
+    await copyText(s.text);
     toast("복사했습니다", "success");
   }
 }

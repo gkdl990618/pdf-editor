@@ -142,7 +142,7 @@ pub fn save_compact(lo: &mut Document, object_streams: bool) -> Result<Vec<u8>> 
         if lo.version.as_str() < "1.5" {
             lo.version = "1.5".into();
         }
-        let opts = lopdf::SaveOptions::builder().use_object_streams(true).use_xref_streams(true).build();
+        let opts = lopdf::SaveOptions::builder().use_object_streams(true).use_xref_streams(true).max_objects_per_stream(100).compression_level(9).build();
         lo.save_with_options(&mut out, opts).map_err(|e| anyhow!("저장 실패: {e}"))?;
     } else {
         lo.save_to(&mut out).map_err(|e| anyhow!("저장 실패: {e}"))?;

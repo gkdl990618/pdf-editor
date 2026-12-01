@@ -124,6 +124,7 @@ function useGlobalKeys() {
       if (ctrl && e.key === "-") { e.preventDefault(); zoomStep(-1); return; }
       if (ctrl && e.key === "0") { e.preventDefault(); fit("page"); return; }
       if (e.key === "Escape") {
+        if (st.backstage) { useApp.setState({ backstage: false }); return; }
         if (st.reading) { readingMode(false); return; }
         if (st.tool !== "select") { setTool("select"); return; }
         if (d) updateDoc(d.info.id, { sel: null, textSel: null });
@@ -216,7 +217,6 @@ export default function App() {
               )}
             </>
           )}
-          {backstage && <Backstage />}
         </div>
         <RightPanel />
       </div>
@@ -226,6 +226,7 @@ export default function App() {
           <Button appearance="primary" icon={<I.DismissRegular />} onClick={() => readingMode(false)}>읽기 모드 종료 (Esc)</Button>
         </div>
       )}
+      {backstage && <Backstage />}
       <DialogHost />
       <MD.ConfirmHost />
       <ContextMenu />

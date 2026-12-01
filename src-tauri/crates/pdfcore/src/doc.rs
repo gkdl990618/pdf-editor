@@ -392,8 +392,8 @@ impl Doc {
         set_producer(&mut lo);
         lo.prune_objects();
         lo.compress();
-        let mut bytes = Vec::new();
-        lo.save_to(&mut bytes).map_err(|e| anyhow!("저장 실패: {e}"))?;
+        let modern = lo.version.as_str() >= "1.5" || version.is_none();
+        let bytes = crate::compress::save_compact(&mut lo, modern)?;
         write_atomic(path, &bytes)?;
         self.path = Some(path.to_path_buf());
         self.name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();

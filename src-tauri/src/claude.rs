@@ -74,7 +74,7 @@ pub async fn claude_test(model: String) -> Result<String, String> {
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(60)).build().map_err(|e| e.to_string())?;
     let body = json!({"model": model, "max_tokens": 20, "messages": [{"role": "user", "content": "Reply with: OK"}]});
     let resp = client
-        .post("https://api.anthropic.com/v1/messages")
+        .post(api_url())
         .header("x-api-key", key)
         .header("anthropic-version", "2023-06-01")
         .json(&body)
@@ -87,6 +87,11 @@ pub async fn claude_test(model: String) -> Result<String, String> {
         return Err(api_error(status, &t));
     }
     Ok("연결 성공".into())
+}
+
+fn api_url() -> String {
+    let base = std::env::var("ANTHROPIC_BASE_URL").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "https://api.anthropic.com".to_string());
+    format!("{}/v1/messages", base.trim_end_matches('/'))
 }
 
 fn api_error(status: u16, body: &str) -> String {
@@ -290,7 +295,7 @@ async fn stream_request(client: &reqwest::Client, key: &str, model: &str, system
         "messages": [{"role": "user", "content": content}]
     });
     let resp = client
-        .post("https://api.anthropic.com/v1/messages")
+        .post(api_url())
         .header("x-api-key", key)
         .header("anthropic-version", "2023-06-01")
         .json(&body)
