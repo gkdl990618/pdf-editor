@@ -3,6 +3,7 @@ import * as I from "@fluentui/react-icons";
 import { Button, Dropdown, Option, Checkbox, Textarea, Input, Spinner, Tab, TabList, MessageBar, MessageBarBody, Tooltip } from "@fluentui/react-components";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, errMsg } from "../api";
 import { useApp, saveSettings, openDialog, toast, uid, copyText } from "../store";
 import { selectedText, createAnnot, pickSave } from "../actions";
@@ -37,6 +38,7 @@ export default function AiPanel() {
   const [running, setRunning] = useState(false);
   const [usage, setUsage] = useState<{ i: number; o: number } | null>(null);
   const [error, setError] = useState("");
+  const [webSent, setWebSent] = useState<{ pdf: string | null } | null>(null);
   const reqId = useRef("");
   const buf = useRef("");
   const raf = useRef(0);
@@ -66,6 +68,7 @@ export default function AiPanel() {
   }, [prefill?.ts]);
 
   const setCfg = (p: Partial<typeof cfg>) => saveSettings({ claude: { ...cfg, ...p } });
+  const web = cfg.method !== "api";
 
   const pagesFor = (sc: string): number[] => {
     if (!d) return [];
@@ -77,6 +80,7 @@ export default function AiPanel() {
 
   async function runNow(m = mode, sc = scope, text = selText) {
     if (!d) return;
+    if (web) return runWeb(m, sc, text);
     if (!hasKey) {
       openDialog("apikey");
       return;
@@ -139,6 +143,57 @@ export default function AiPanel() {
     }
   }
 
+  async function runWeb(m: string, sc: string, text: string) {
+    if (!d) return;
+    const pages = pagesFor(sc);
+    if (sc !== "selection" && !pages.length) {
+      toast("페이지 범위를 확인하세요", "error");
+      return;
+    }
+    if (sc === "selection" && !text.trim()) {
+      toast("선택한 텍스트가 없습니다. 문서에서 텍스트를 드래그한 뒤 다시 시도하세요.", "error");
+      return;
+    }
+    setError("");
+    setUsage(null);
+    setRunning(true);
+    setStatus("내용을 준비하는 중");
+    try {
+      const r = await api.claudePrepareWeb({
+        mode: m,
+        doc_id: d.info.id,
+        pages,
+        text: sc === "selection" ? text : null,
+        with_pdf: sc !== "selection" && cfg.withPdf,
+        target_lang: cfg.targetLang,
+        style: m === "summarize" ? cfg.summaryStyle : cfg.translateStyle,
+        extra,
+      });
+      await api.clipboardSetText(r.prompt);
+      if (r.pdf_path) await revealItemInDir(r.pdf_path).catch(() => {});
+      await openUrl("https://claude.ai/new");
+      setWebSent({ pdf: r.pdf_path });
+      setOut("");
+      setStatus("");
+      if (r.chars > 350_000) toast("문서가 길어 Claude.ai에서 한 번에 처리하지 못할 수 있습니다. 페이지 범위를 나눠서 해보세요.", "info");
+    } catch (e) {
+      setError(errMsg(e));
+      setStatus("");
+    }
+    setRunning(false);
+  }
+
+  const importAnswer = async () => {
+    try {
+      const t = await api.clipboardGetText();
+      if (!t.trim()) throw new Error("클립보드에 텍스트가 없음");
+      setOut(t);
+      setWebSent(null);
+    } catch (e) {
+      toast(errMsg(e), "error");
+    }
+  };
+
   const stop = () => {
     api.claudeCancel(reqId.current).catch(() => {});
     reqId.current = "";
@@ -161,7 +216,14 @@ export default function AiPanel() {
         </TabList>
       </div>
       <div style={{ padding: "8px 12px", display: "flex", flexDirection: "column", gap: 8, borderBottom: "1px solid #EEE8F7" }}>
-        {hasKey === false && (
+        <div className="row">
+          <span className="muted" style={{ width: 44 }}>방식</span>
+          <Dropdown size="small" style={{ minWidth: 150, flex: 1 }} value={web ? "Claude.ai (구독, 추가 비용 없음)" : "API (API 키 필요)"} selectedOptions={[web ? "web" : "api"]} onOptionSelect={(_, v) => { setCfg({ method: v.optionValue as "web" | "api" }); setWebSent(null); }}>
+            <Option value="web">Claude.ai (구독, 추가 비용 없음)</Option>
+            <Option value="api">API (API 키 필요)</Option>
+          </Dropdown>
+        </div>
+        {!web && hasKey === false && (
           <MessageBar intent="warning">
             <MessageBarBody>
               Claude API 키가 필요합니다. <Button size="small" appearance="transparent" onClick={() => openDialog("apikey")}>API 키 설정</Button>
@@ -188,7 +250,7 @@ export default function AiPanel() {
           </div>
         )}
         <div className="row">
-          <span className="muted" style={{ width: 44 }}>{mode === "summarize" ? "방식" : "문체"}</span>
+          <span className="muted" style={{ width: 44 }}>{mode === "summarize" ? "형식" : "문체"}</span>
           {mode === "summarize" ? (
             <Dropdown size="small" style={{ minWidth: 150, flex: 1 }} value={SUM_STYLES.find((x) => x.id === cfg.summaryStyle)?.label} selectedOptions={[cfg.summaryStyle]} onOptionSelect={(_, v) => setCfg({ summaryStyle: v.optionValue as string })}>
               {SUM_STYLES.map((x) => <Option key={x.id} value={x.id}>{x.label}</Option>)}
@@ -206,18 +268,22 @@ export default function AiPanel() {
           </Dropdown>
         </div>
         {scope !== "selection" && (
-          <Tooltip content="스캔 문서나 그림·표가 중요한 문서에 사용합니다. 페이지를 PDF 그대로 보내므로 비용이 더 듭니다 (최대 100쪽)." relationship="description">
-            <Checkbox label="그림·표 포함 (PDF 원본 전송)" checked={cfg.withPdf} onChange={(_, v) => setCfg({ withPdf: !!v.checked })} />
+          <Tooltip content={web ? "선택한 페이지를 PDF 파일로 만들어 폴더를 열어 줍니다. Claude.ai 창에 끌어다 놓으세요. 스캔 문서나 그림·표가 중요한 문서에 사용합니다." : "스캔 문서나 그림·표가 중요한 문서에 사용합니다. 페이지를 PDF 그대로 보내므로 비용이 더 듭니다 (최대 100쪽)."} relationship="description">
+            <Checkbox label={web ? "그림·표 포함 (PDF 파일 첨부)" : "그림·표 포함 (PDF 원본 전송)"} checked={cfg.withPdf} onChange={(_, v) => setCfg({ withPdf: !!v.checked })} />
           </Tooltip>
         )}
         <Textarea size="small" placeholder="추가 요청 (선택 사항) 예: 실험 조건 위주로 정리" value={extra} onChange={(_, v) => setExtra(v.value)} resize="vertical" />
         <div className="row" style={{ justifyContent: "space-between" }}>
-          <span className="muted">{model.label.replace(/ \(.*\)/, "")}</span>
+          {web ? (
+            <Button size="small" appearance="subtle" icon={<I.ClipboardPasteRegular />} onClick={importAnswer}>답변 가져오기</Button>
+          ) : (
+            <span className="muted">{model.label.replace(/ \(.*\)/, "")}</span>
+          )}
           {running ? (
             <Button appearance="secondary" icon={<I.StopRegular />} onClick={stop}>중지</Button>
           ) : (
-            <Button appearance="primary" icon={mode === "summarize" ? <I.SparkleRegular /> : <I.TranslateRegular />} onClick={() => runNow()} disabled={hasKey === false}>
-              {mode === "summarize" ? "요약하기" : "번역하기"}
+            <Button appearance="primary" icon={mode === "summarize" ? <I.SparkleRegular /> : <I.TranslateRegular />} onClick={() => runNow()} disabled={!web && hasKey === false}>
+              {web ? (mode === "summarize" ? "Claude.ai로 요약" : "Claude.ai로 번역") : mode === "summarize" ? "요약하기" : "번역하기"}
             </Button>
           )}
         </div>
@@ -233,7 +299,22 @@ export default function AiPanel() {
             {running && <Spinner size="extra-tiny" />} {status}
           </div>
         )}
-        {out ? <div className="md" dangerouslySetInnerHTML={{ __html: html }} /> : !running && !error && <div className="muted">결과가 여기에 표시됩니다.</div>}
+        {webSent && !out && (
+          <div className="web-steps">
+            <b>Claude.ai 창이 열렸습니다</b>
+            <ol>
+              {webSent.pdf && <li>열린 폴더의 PDF 파일을 Claude.ai 입력창에 끌어다 놓기</li>}
+              <li>입력창에서 <b>Ctrl+V</b>로 붙여넣고 Enter</li>
+              <li>답변 아래의 복사 버튼 클릭</li>
+              <li>여기서 <b>[답변 가져오기]</b> 클릭 → 노트로 추가·파일 저장 가능</li>
+            </ol>
+            <div className="row" style={{ gap: 6 }}>
+              <Button size="small" icon={<I.ClipboardPasteRegular />} appearance="primary" onClick={importAnswer}>답변 가져오기</Button>
+              <Button size="small" appearance="subtle" onClick={() => runNow()}>다시 복사</Button>
+            </div>
+          </div>
+        )}
+        {out ? <div className="md" dangerouslySetInnerHTML={{ __html: html }} /> : !running && !error && !webSent && <div className="muted">{web ? "버튼을 누르면 내용이 복사되고 Claude.ai가 열립니다. 답변은 [답변 가져오기]로 이 패널에 가져올 수 있습니다." : "결과가 여기에 표시됩니다."}</div>}
       </div>
       {out && !running && (
         <div style={{ borderTop: "1px solid #EEE8F7", padding: "6px 10px", display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>

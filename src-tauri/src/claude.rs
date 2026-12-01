@@ -89,6 +89,79 @@ pub async fn claude_test(model: String) -> Result<String, String> {
     Ok("연결 성공".into())
 }
 
+/// Prompt prepared for pasting into claude.ai (uses the user's subscription, no API key).
+#[derive(Serialize)]
+pub struct WebPrompt {
+    pub prompt: String,
+    /// extracted pages saved as a PDF to attach (when "그림·표 포함" is on)
+    pub pdf_path: Option<String>,
+    pub chars: usize,
+}
+
+#[tauri::command]
+pub async fn claude_prepare_web(req: ClaudeRequest) -> Result<WebPrompt, String> {
+    let system = system_prompt(&req);
+    let instruction = user_instruction(&req);
+    let head = format!("{system}\n\n{instruction}");
+    if let Some(t) = req.text.clone().filter(|t| !t.trim().is_empty()) {
+        let prompt = format!("{head}\n\n<text>\n{}\n</text>", t.trim());
+        return Ok(WebPrompt { chars: prompt.chars().count(), prompt, pdf_path: None });
+    }
+    let id = req.doc_id.ok_or("열린 문서가 없음")?;
+    let pg = req.pages.clone();
+    if pg.is_empty() {
+        return Err("대상 페이지가 없음".into());
+    }
+    if req.with_pdf {
+        let path = engine()
+            .run(move |c| {
+                let d = c.doc(id)?;
+                let stem = std::path::Path::new(&d.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "문서".into());
+                let (a, b) = (pg.iter().min().copied().unwrap_or(0) + 1, pg.iter().max().copied().unwrap_or(0) + 1);
+                let dir = std::env::temp_dir().join("PDF editor");
+                std::fs::create_dir_all(&dir)?;
+                let path = dir.join(if a == b { format!("{stem}_p{a}.pdf") } else { format!("{stem}_p{a}-{b}.pdf") });
+                let mut sub = pages::extract(&d.lo, &pg)?;
+                pages::save_document(&mut sub, &path)?;
+                Ok(path.to_string_lossy().into_owned())
+            })
+            .await?;
+        let prompt = format!("{head}\n\n첨부한 PDF 파일이 대상 문서입니다.");
+        return Ok(WebPrompt { chars: prompt.chars().count(), prompt, pdf_path: Some(path) });
+    }
+    let input = engine().run(move |c| text::pages_text(c.doc(id)?, &pg, true)).await?;
+    if input.trim().chars().filter(|c| c.is_alphanumeric()).count() < 20 {
+        return Err("추출된 텍스트가 거의 없음. 스캔 문서라면 '그림·표 포함 (PDF 파일 첨부)' 옵션을 켜고 다시 시도하세요.".into());
+    }
+    let tag = if req.mode == "translate" { "text" } else { "document" };
+    let prompt = format!("{head}\n\n<{tag}>\n{}\n</{tag}>", input.trim());
+    Ok(WebPrompt { chars: prompt.chars().count(), prompt, pdf_path: None })
+}
+
+/// One long-lived clipboard handle: on X11 the text vanishes when the handle is dropped.
+fn with_clipboard<T>(f: impl FnOnce(&mut arboard::Clipboard) -> Result<T, String>) -> Result<T, String> {
+    static CB: OnceLock<Mutex<Option<arboard::Clipboard>>> = OnceLock::new();
+    let mut g = CB.get_or_init(|| Mutex::new(None)).lock().unwrap();
+    if g.is_none() {
+        *g = Some(arboard::Clipboard::new().map_err(|e| format!("클립보드를 열 수 없음: {e}"))?);
+    }
+    f(g.as_mut().unwrap())
+}
+
+#[tauri::command]
+pub async fn clipboard_set_text(text: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || with_clipboard(|cb| cb.set_text(text).map_err(|e| format!("클립보드 복사 실패: {e}"))))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn clipboard_get_text() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| with_clipboard(|cb| cb.get_text().map_err(|_| "클립보드에 텍스트가 없음".to_string())))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 fn api_url() -> String {
     let base = std::env::var("ANTHROPIC_BASE_URL").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "https://api.anthropic.com".to_string());
     format!("{}/v1/messages", base.trim_end_matches('/'))

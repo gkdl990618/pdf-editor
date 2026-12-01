@@ -19,9 +19,13 @@
 - **Claude AI**: 선택한 텍스트·페이지·전체 문서 요약(핵심/논문 구조형/3문장/상세), 번역(학술체/쉬운 문체/원문 대조, 7개 언어), 그림·표 포함 PDF 원본 전송
 - **글꼴**: Windows에 설치된 모든 글꼴을 텍스트 추가·주석·워터마크·서명에 사용 (사용한 글자만 포함해 파일 크기 최소화)
 
-## Claude API 키
+## Claude 요약·번역 사용 방식
 
-[AI (Claude)] 탭 → [API 키 설정]에서 [console.anthropic.com](https://console.anthropic.com/settings/keys)에서 발급한 키를 입력합니다. 키는 Windows 자격 증명 관리자에 저장됩니다.
+- **Claude.ai (구독, 기본값)**: API 키나 추가 결제 없이 Claude 구독(Pro 등)으로 사용합니다.
+  1. [Claude.ai로 요약/번역]을 누르면 지시문과 문서 텍스트가 클립보드에 복사되고 Claude.ai가 열립니다.
+  2. 입력창에 Ctrl+V로 붙여넣고 Enter를 누릅니다. ("그림·표 포함"을 켜면 선택한 페이지를 PDF로 만들어 폴더를 열어 줍니다. 그 파일을 끌어다 놓으세요.)
+  3. 답변을 복사한 뒤 [답변 가져오기]를 누르면 패널에 표시되고, 노트로 추가하거나 파일로 저장할 수 있습니다.
+- **API**: [AI (Claude)] 탭에서 방식을 API로 바꾸고 [API 키 설정]에 [console.anthropic.com](https://console.anthropic.com/settings/keys)에서 발급한 키를 입력합니다. 결과가 프로그램 안에 바로 표시되지만 사용료가 별도로 듭니다. 키는 Windows 자격 증명 관리자에 저장됩니다.
 
 ## 구조
 

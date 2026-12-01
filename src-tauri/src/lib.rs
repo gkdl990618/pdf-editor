@@ -159,6 +159,9 @@ pub fn run() {
             claude::claude_run,
             claude::claude_cancel,
             claude::claude_test,
+            claude::claude_prepare_web,
+            claude::clipboard_set_text,
+            claude::clipboard_get_text,
         ])
         .run(tauri::generate_context!())
         .expect("error while running PDF editor");

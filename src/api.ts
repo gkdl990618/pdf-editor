@@ -140,6 +140,9 @@ export const api = {
   writeText: (path: string, text: string) => call<void>("write_text_file", { path, text }),
   claudeTest: (model: string) => call<string>("claude_test", { model }),
   claudeCancel: (reqId: string) => call<void>("claude_cancel", { reqId }),
+  claudePrepareWeb: (req: Record<string, unknown>) => call<{ prompt: string; pdf_path: string | null; chars: number }>("claude_prepare_web", { req }),
+  clipboardSetText: (text: string) => call<void>("clipboard_set_text", { text }),
+  clipboardGetText: () => call<string>("clipboard_get_text"),
   claudeRun: (req: Record<string, unknown>, onEvent: (e: ClaudeEvent) => void) => {
     const ch = new Channel<ClaudeEvent>();
     ch.onmessage = onEvent;

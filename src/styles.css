@@ -208,3 +208,6 @@ input, textarea, select, button { font-family: inherit; }
   #print-root img { width: 100%; page-break-after: always; break-after: page; display: block; }
 }
 #print-root { display: none; }
+
+.web-steps { background: #F7F4FD; border: 1px solid #E4DAF7; border-radius: 6px; padding: 10px 12px; font-size: 12.5px; color: #3d3054; }
+.web-steps ol { margin: 6px 0 10px; padding-left: 18px; line-height: 1.7; }

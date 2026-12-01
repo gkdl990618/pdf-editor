@@ -62,7 +62,7 @@ export interface Settings {
   dept: string;
   position: string;
   recent: { path: string; name: string; time: number }[];
-  claude: { model: string; targetLang: string; summaryStyle: string; translateStyle: string; withPdf: boolean };
+  claude: { method: "web" | "api"; model: string; targetLang: string; summaryStyle: string; translateStyle: string; withPdf: boolean };
   templates: Record<string, { name: string; params: Record<string, unknown> }[]>;
   stamps: CustomStamp[];
   signatures: Signature[];
@@ -78,7 +78,7 @@ const defaultSettings: Settings = {
   dept: "",
   position: "",
   recent: [],
-  claude: { model: "claude-sonnet-5-5", targetLang: "한국어", summaryStyle: "bullets", translateStyle: "academic", withPdf: false },
+  claude: { method: "web", model: "claude-sonnet-5-5", targetLang: "한국어", summaryStyle: "bullets", translateStyle: "academic", withPdf: false },
   templates: {},
   stamps: [],
   signatures: [],

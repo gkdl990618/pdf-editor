@@ -576,7 +576,9 @@ function ToolsTab() {
 function AiTab() {
   const hasDoc = useApp((s) => s.active != null);
   const model = useApp((s) => s.settings.claude.model);
+  const method = useApp((s) => s.settings.claude.method);
   const setModel = (m: string) => saveSettings({ claude: { ...useApp.getState().settings.claude, model: m } });
+  const setMethod = (m: "web" | "api") => saveSettings({ claude: { ...useApp.getState().settings.claude, method: m } });
   return (
     <>
       <Group label="Claude">
@@ -587,12 +589,19 @@ function AiTab() {
       <Group label="설정">
         <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 4 }}>
           <div className="row" style={{ gap: 6 }}>
+            <span className="muted">방식</span>
+            <Dropdown size="small" style={{ minWidth: 190 }} value={method === "api" ? "API (API 키 필요)" : "Claude.ai (구독)"} selectedOptions={[method === "api" ? "api" : "web"]} onOptionSelect={(_, d) => setMethod(d.optionValue as "web" | "api")}>
+              <Option value="web" text="Claude.ai (구독)">Claude.ai (구독, 추가 비용 없음)</Option>
+              <Option value="api" text="API (API 키 필요)">API (API 키 필요)</Option>
+            </Dropdown>
+          </div>
+          {method === "api" && <div className="row" style={{ gap: 6 }}>
             <span className="muted">모델</span>
             <Dropdown size="small" style={{ minWidth: 190 }} value={MODELS.find((m) => m.id === model)?.label ?? model} selectedOptions={[model]} onOptionSelect={(_, d) => setModel(d.optionValue as string)}>
               {MODELS.map((m) => <Option key={m.id} value={m.id} text={m.label}>{m.label}</Option>)}
             </Dropdown>
-          </div>
-          <Btn icon={<I.KeyRegular />} label="API 키 설정" onClick={() => openDialog("apikey")} />
+          </div>}
+          {method === "api" && <Btn icon={<I.KeyRegular />} label="API 키 설정" onClick={() => openDialog("apikey")} />}
         </div>
       </Group>
     </>
