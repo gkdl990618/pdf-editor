@@ -469,7 +469,7 @@ function ViewTab() {
     saveSettings({ ui: { ...useApp.getState().settings.ui, mode } });
   };
   const bgs = [
-    { label: "기본 (연보라 회색)", c: "#ECE8F4" }, { label: "회색", c: "#E6E6E6" }, { label: "어두운 회색", c: "#5F5A66" }, { label: "흰색", c: "#FFFFFF" }, { label: "연두", c: "#E8F3E1" }, { label: "베이지", c: "#F4EFE3" },
+    { label: "기본 (테마 색)", c: "#ECE8F4" }, { label: "회색", c: "#E6E6E6" }, { label: "어두운 회색", c: "#5F5A66" }, { label: "흰색", c: "#FFFFFF" }, { label: "연두", c: "#E8F3E1" }, { label: "베이지", c: "#F4EFE3" },
   ];
   return (
     <>

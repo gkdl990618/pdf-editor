@@ -1,7 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { FluentProvider } from "@fluentui/react-components";
-import { makeTheme, applyTheme } from "./theme";
+import { makeTheme, applyTheme, isDark, onSystemModeChange } from "./theme";
 import { useApp } from "./store";
 import App from "./App";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -15,8 +15,12 @@ window.addEventListener("contextmenu", (e) => {
 
 function Root() {
   const themeId = useApp((s) => s.settings.theme);
-  const theme = React.useMemo(() => makeTheme(themeId), [themeId]);
-  React.useLayoutEffect(() => applyTheme(themeId), [themeId]);
+  const mode = useApp((s) => s.settings.mode);
+  const [sysTick, setSysTick] = React.useState(0);
+  React.useEffect(() => (mode === "system" ? onSystemModeChange(() => setSysTick((n) => n + 1)) : undefined), [mode]);
+  const dark = isDark(mode);
+  const theme = React.useMemo(() => makeTheme(themeId, dark), [themeId, dark, sysTick]);
+  React.useLayoutEffect(() => applyTheme(themeId, dark), [themeId, dark, sysTick]);
   return (
     <FluentProvider theme={theme} style={{ height: "100%", background: "transparent" }}>
       <ErrorBoundary>

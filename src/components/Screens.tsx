@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import * as I from "@fluentui/react-icons";
-import { THEMES, swatch } from "../theme";
+import { THEMES, MODES, swatch, isDark, tint, themeById } from "../theme";
 import { Button } from "@fluentui/react-components";
 import { api } from "../api";
 import { useApp, openPath, openDialog, saveSettings, updateDoc, type DocView } from "../store";
@@ -187,20 +187,45 @@ export function Organizer({ d }: { d: DocView }) {
 
 function OptionsPage() {
   const cur = useApp((s) => s.settings.theme);
+  const mode = useApp((s) => s.settings.mode);
+  const dark = isDark(mode);
+  const t = themeById(cur);
+  const pv = (d: boolean) => ({ bar: tint("#CBBCF0", t, d), side: tint("#F7F4FD", t, d), body: tint("#ECE8F4", t, d), ink: tint("#3B2D55", t, d) });
   return (
     <>
       <h2>옵션</h2>
+      <h3 style={{ fontSize: 14, margin: "0 0 10px" }}>화면 모드</h3>
+      <div className="mode-row">
+        {MODES.map((m) => {
+          const a = pv(m.id === "dark");
+          const b = m.id === "system" ? pv(true) : a;
+          return (
+            <button key={m.id} className={"mode-card" + (mode === m.id ? " on" : "")} onClick={() => saveSettings({ mode: m.id })}>
+              <span className="mode-pv">
+                {[a, b].map((c, i) => (
+                  <i key={i}>
+                    <b style={{ background: c.bar }} />
+                    <u style={{ background: i ? c.body : c.side, color: c.ink }} />
+                  </i>
+                ))}
+              </span>
+              <span>{m.name}</span>
+              {mode === m.id && <I.CheckmarkCircleFilled className="theme-check" />}
+            </button>
+          );
+        })}
+      </div>
       <h3 style={{ fontSize: 14, margin: "0 0 10px" }}>테마 색</h3>
       <div className="theme-grid">
-        {THEMES.map((t) => {
-          const sw = swatch(t);
+        {THEMES.map((th) => {
+          const sw = swatch(th, dark);
           return (
-            <button key={t.id} className={"theme-card" + (cur === t.id ? " on" : "")} onClick={() => saveSettings({ theme: t.id })} title={t.name}>
+            <button key={th.id} className={"theme-card" + (cur === th.id ? " on" : "")} onClick={() => saveSettings({ theme: th.id })} title={th.name}>
               <span className="theme-sw" style={{ background: sw.bar }}>
                 <span style={{ background: sw.accent }} />
               </span>
-              <span>{t.name}</span>
-              {cur === t.id && <I.CheckmarkCircleFilled className="theme-check" />}
+              <span>{th.name}</span>
+              {cur === th.id && <I.CheckmarkCircleFilled className="theme-check" />}
             </button>
           );
         })}

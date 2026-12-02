@@ -71,6 +71,8 @@ export interface Settings {
   ui: { leftWidth: number; rightWidth: number; bg: string; zoom: number; mode: ViewMode; thumbSize: number };
   /** colour theme id (theme.ts) */
   theme: string;
+  /** light / dark / follow Windows */
+  mode: "light" | "dark" | "system";
 }
 
 export type AiProvider = "chatgpt" | "claude" | "gemini";
@@ -95,6 +97,7 @@ const defaultSettings: Settings = {
   measure: { from_value: 1, from_unit: "mm", to_value: 1, to_unit: "mm", precision: 2, label: "", value: "" },
   ui: { leftWidth: 240, rightWidth: 320, bg: "#ECE8F4", zoom: 100, mode: "continuous", thumbSize: 150 },
   theme: "lavender",
+  mode: "light",
 };
 
 export const toolDefaults: Partial<Record<Tool, Partial<ToolOpts>>> = {

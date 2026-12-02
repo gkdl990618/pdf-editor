@@ -1,4 +1,4 @@
-import { createLightTheme, type BrandVariants, type Theme } from "@fluentui/react-components";
+import { createDarkTheme, createLightTheme, type BrandVariants, type Theme } from "@fluentui/react-components";
 import { THEMED_COLORS } from "./themeColors";
 
 // Base pastel purple brand ramp (80 = primary). Every theme is derived from these colours.
@@ -67,7 +67,7 @@ function hslToHex(h: number, s: number, l: number): string {
 }
 
 /** Move a purple chrome colour to the theme's hue, keeping how light it is. */
-export function tint(hex: string, t: ColorTheme): string {
+function tintLight(hex: string, t: ColorTheme): string {
   if (t.id === "lavender") return hex.toUpperCase();
   const [h, s, l] = hexToHsl(hex);
   const hue = (t.hue + (h - 265) + 720) % 360;
@@ -76,39 +76,116 @@ export function tint(hex: string, t: ColorTheme): string {
   return hslToHex(hue, sat, light);
 }
 
+/**
+ * Dark mode: light pastel backgrounds become dark surfaces, dark text becomes light text,
+ * and mid-tone accents get a little lighter so they stay readable on dark surfaces.
+ */
+function tintDark(hex: string, t: ColorTheme): string {
+  const [h, s, l] = hexToHsl(hex);
+  const hue = (t.hue + (h - 265) + 720) % 360;
+  let light: number, sat: number;
+  if (l >= 0.62) {
+    light = 0.115 + (1 - l) * 1.0; // backgrounds, borders
+    sat = s * 0.3;
+  } else if (l <= 0.45) {
+    light = 0.93 - l * 0.45; // text
+    sat = s * 0.55;
+  } else {
+    light = 0.62 + (l - 0.45) * 0.4; // accents
+    sat = s * 0.85;
+  }
+  return hslToHex(hue, Math.min(1, sat * Math.min(1, t.sat)), light);
+}
+
+export function tint(hex: string, t: ColorTheme, dark = false): string {
+  return dark ? tintDark(hex, t) : tintLight(hex, t);
+}
+
+export type ScreenMode = "light" | "dark" | "system";
+export const MODES: { id: ScreenMode; name: string }[] = [
+  { id: "light", name: "라이트" },
+  { id: "dark", name: "다크" },
+  { id: "system", name: "Windows 설정 따름" },
+];
+
+const darkQuery = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+export function isDark(mode: ScreenMode | undefined): boolean {
+  if (mode === "dark") return true;
+  if (mode === "system") return !!darkQuery?.matches;
+  return false;
+}
+/** Calls back when Windows switches between light and dark. */
+export function onSystemModeChange(cb: () => void): () => void {
+  if (!darkQuery) return () => {};
+  darkQuery.addEventListener("change", cb);
+  return () => darkQuery.removeEventListener("change", cb);
+}
+
 export function themeById(id: string | undefined): ColorTheme {
   return THEMES.find((t) => t.id === id) ?? THEMES[0];
 }
 
 /** Swatch colours shown in the settings. */
-export function swatch(t: ColorTheme) {
-  return { bar: tint("#CBBCF0", t), accent: tint("#7A5AC0", t) };
+export function swatch(t: ColorTheme, dark = false) {
+  return { bar: tint("#CBBCF0", t, dark), accent: tint("#7A5AC0", t, dark) };
 }
 
 /** Set the CSS variables used by the stylesheet and inline styles. */
-export function applyTheme(id: string | undefined) {
+export function applyTheme(id: string | undefined, dark = false) {
   const t = themeById(id);
-  const root = document.documentElement.style;
-  for (const c of THEMED_COLORS) root.setProperty(`--t-${c}`, tint(`#${c}`, t));
-  const b = tint("#7A5AC0", t);
+  const el = document.documentElement;
+  const root = el.style;
+  for (const c of THEMED_COLORS) root.setProperty(`--t-${c}`, tint(`#${c}`, t, dark));
+  const b = tint("#7A5AC0", t, dark);
   const n = parseInt(b.slice(1), 16);
   root.setProperty("--t-brand-rgb", `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`);
+  // neutral surfaces (white in light mode)
+  root.setProperty("--c-surface", dark ? tint("#FCFBFE", t, true) : "#FFFFFF");
+  root.setProperty("--c-popup", dark ? tint("#DCD4EC", t, true) : "#FFFFFF");
+  root.setProperty("--c-wash", dark ? "rgba(255,255,255,.10)" : "rgba(255,255,255,.45)");
+  root.setProperty("--c-field", dark ? "rgba(255,255,255,.08)" : "rgba(255,255,255,.72)");
+  // toasts stay dark with white text in both modes
+  root.setProperty("--c-toast", dark ? tint("#3B2D55", t) : tint("#2A1B47", t));
+  root.setProperty("--c-toast-ok", tint("#3A2A66", t));
+  // accent fills that carry white text keep their light-mode depth
+  root.setProperty("--c-accent", tint(dark ? "#6A4AAD" : "#7A5AC0", t));
+  root.setProperty("--c-nav", tint(dark ? "#4B3D66" : "#7A5AC0", t));
+  root.setProperty("--c-accent-hover", tint(dark ? "#7A5AC0" : "#6A4AAD", t));
+  root.colorScheme = dark ? "dark" : "light";
+  el.dataset.mode = dark ? "dark" : "light";
 }
 
-export function makeTheme(id: string | undefined): Theme {
+export function makeTheme(id: string | undefined, dark = false): Theme {
   const t = themeById(id);
   const brand = Object.fromEntries(Object.entries(baseBrand).map(([k, v]) => [k, tint(v, t)])) as unknown as BrandVariants;
-  const base = createLightTheme(brand);
-  return {
+  const base = dark ? createDarkTheme(brand) : createLightTheme(brand);
+  const c = (hex: string) => tint(hex, t, dark);
+  const theme: Theme = {
     ...base,
     fontFamilyBase: '"Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", "맑은 고딕", system-ui, sans-serif',
     fontFamilyMonospace: 'Consolas, "D2Coding", "Malgun Gothic", monospace',
-    colorNeutralBackground1Selected: tint("#EFE9FB", t),
-    colorSubtleBackgroundHover: tint("#F1ECFB", t),
-    colorSubtleBackgroundPressed: tint("#E4DAF7", t),
-    colorSubtleBackgroundSelected: tint("#E9E0FA", t),
-    colorNeutralForeground2BrandSelected: tint("#5A3D99", t),
+    colorNeutralBackground1Selected: c("#EFE9FB"),
+    colorSubtleBackgroundHover: c("#F1ECFB"),
+    colorSubtleBackgroundPressed: c("#E4DAF7"),
+    colorSubtleBackgroundSelected: c("#E9E0FA"),
+    colorNeutralForeground2BrandSelected: c("#5A3D99"),
   };
+  if (dark) {
+    // match dialogs and menus to the tinted dark chrome
+    Object.assign(theme, {
+      colorNeutralBackground1: c("#F5F1FD"),
+      colorNeutralBackground1Hover: c("#ECE4FA"),
+      colorNeutralBackground1Pressed: c("#E4DAF7"),
+      colorNeutralBackground2: c("#FBFAFE"),
+      colorNeutralBackground3: c("#FCFBFE"),
+      colorNeutralBackground4: c("#FCFBFE"),
+      colorNeutralCardBackground: c("#F5F1FD"),
+      colorNeutralStroke1: c("#CFC4E6"),
+      colorNeutralStroke2: c("#DCD4EC"),
+      colorNeutralStroke3: c("#E6E0F2"),
+    });
+  }
+  return theme;
 }
 
 /** Default workspace background of the base theme (ui.bg keeps following the theme while unchanged). */
