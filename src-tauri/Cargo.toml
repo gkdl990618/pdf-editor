@@ -1,6 +1,6 @@
 [package]
 name = "pdf-editor"
-version = "0.2.3"
+version = "0.2.4"
 description = "PDF editor"
 authors = ["Yoo Donghyeon"]
 edition = "2021"

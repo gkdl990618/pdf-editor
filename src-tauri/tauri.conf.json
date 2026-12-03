@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "PDF editor",
-  "version": "0.2.3",
-  "identifier": "kr.bpelab.pdfeditor",
+  "version": "0.2.4",
+  "identifier": "com.yoodonghyeon.pdfeditor",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
